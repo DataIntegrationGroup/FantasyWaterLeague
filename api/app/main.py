@@ -1,16 +1,14 @@
-import sentry_sdk
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import health
+from app.observability import init_sentry
+from app.routers import health, ingestion, sites
 from app.settings import get_settings
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-
-    if settings.sentry_dsn:
-        sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.environment)
+    init_sentry()
 
     app = FastAPI(title="Fantasy Water League API", version="0.1.0")
     app.add_middleware(
@@ -20,7 +18,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.include_router(health.router, prefix="/api/v1")
+    for module in (health, sites, ingestion):
+        app.include_router(module.router, prefix="/api/v1")
     return app
 
 

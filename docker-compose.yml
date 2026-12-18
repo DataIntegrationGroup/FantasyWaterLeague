@@ -27,6 +27,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Pulls sites and readings on start, then every hour.
+  ingest:
+    build: ./api
+    command: ["python", "-m", "app.ingest", "--every", "60"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://fwl:fwl@db:5432/fwl
+      ENVIRONMENT: local
+      USGS_API_KEY: ${USGS_API_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      # The API applies the migrations.
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

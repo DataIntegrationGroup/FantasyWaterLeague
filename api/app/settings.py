@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     environment: str = "local"
     sentry_dsn: str | None = None
     cors_origins: list[str] = ["http://localhost:5173"]
+    # Optional. Raises the USGS rate limit; https://api.waterdata.usgs.gov/signup/
+    usgs_api_key: str | None = None
+    ocotillo_ogc_url: str = "https://ocotillo-api.newmexicowaterdata.org/ogcapi"
 
 
 @lru_cache
