@@ -1,0 +1,38 @@
+[project]
+name = "fantasy-water-league-api"
+version = "0.1.0"
+description = "API for Fantasy Water League, a fantasy game played with New Mexico water monitoring sites."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  "alembic>=1.16",
+  "fastapi>=0.115",
+  "geoalchemy2>=0.17",
+  "psycopg[binary]>=3.2",
+  "pydantic>=2.10",
+  "pydantic-settings>=2.7",
+  "sentry-sdk[fastapi]>=2.20",
+  "sqlalchemy>=2.0",
+  "uvicorn[standard]>=0.34",
+]
+
+[dependency-groups]
+dev = [
+  "black>=25.1",
+  "flake8>=7.1",
+  "httpx>=0.28",
+  "pre-commit>=4.0",
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["db: needs a running PostGIS database (set DATABASE_URL)"]
+
+[tool.black]
+line-length = 88
+target-version = ["py313"]

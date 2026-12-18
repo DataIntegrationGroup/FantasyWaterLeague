@@ -1,19 +1,19 @@
-FROM python:3.9
-LABEL authors="jross"
+FROM python:3.13-slim
 
-WORKDIR .
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
 
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
-COPY ./requirements.txt .
+WORKDIR /app
 
-RUN pip install --no-cache-dir --upgrade -r requirements.txt
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
 
 COPY . .
 
-# install curl. used for healthcheck
-RUN apt install curl
-
-
-# nothing to run. command to launch server is in docker-compose
+ENV PATH="/app/.venv/bin:$PATH"
+EXPOSE 8000
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
