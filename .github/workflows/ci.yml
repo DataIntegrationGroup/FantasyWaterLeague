@@ -13,7 +13,7 @@ jobs:
         working-directory: api
     services:
       db:
-        image: postgis/postgis:17-3.5
+        image: imresamu/postgis:17-3.6
         env:
           POSTGRES_USER: fwl
           POSTGRES_PASSWORD: fwl
