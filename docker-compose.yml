@@ -1,6 +1,8 @@
 services:
   db:
-    image: postgis/postgis:17-3.5
+    # Multi-arch (amd64 + arm64) PostGIS build; the official postgis/postgis image has
+    # no arm64 variant, so it fails on Apple Silicon.
+    image: imresamu/postgis:17-3.6
     environment:
       POSTGRES_USER: fwl
       POSTGRES_PASSWORD: fwl
