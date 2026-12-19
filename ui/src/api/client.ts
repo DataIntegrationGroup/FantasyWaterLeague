@@ -192,7 +192,17 @@ async function request<T>(path: string, body?: object): Promise<T> {
 
 const get = <T>(path: string) => request<T>(path)
 
+/** The last time a source was pulled, for its sites or its readings. */
+export type SourceStatus = {
+  source: SourceName
+  kind: 'sites' | 'observations'
+  status: 'running' | 'succeeded' | 'failed'
+  started_at: string
+  row_count: number
+}
+
 export const getHealth = () => get<Health>('/health')
+export const getIngestionStatus = () => get<SourceStatus[]>('/ingestion/status')
 export const getAuthConfig = () => get<AuthConfig>('/auth/config')
 export const getSites = () => getCatalog('/sites')
 

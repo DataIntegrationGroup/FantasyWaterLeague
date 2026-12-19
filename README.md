@@ -163,6 +163,13 @@ None needs a key. Open-Meteo data is CC BY 4.0, so the pages credit it. The inge
 refreshes the live forecasts every three hours. `api/app/data/river_forecast_points.csv`
 matches NWS forecast points to USGS gauges.
 
+## Help and engineering pages
+
+`/help` explains the rules and `/engineering` explains how the system works. Both are written
+by hand in `ui/src/components/help/` and `ui/src/components/engineering/`, so update them when
+a rule, a part of the system or where it runs changes. `ui/src/scoring.ts` repeats the scoring
+rules for their pictures only.
+
 ## Game files and STAC
 
 Every past week and every finished season is written as GeoParquet and CSV, and listed in a

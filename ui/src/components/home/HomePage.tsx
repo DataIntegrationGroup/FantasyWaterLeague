@@ -99,7 +99,12 @@ function HowToPlay() {
   ]
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <h3 className="font-heading text-xl font-semibold">How a week goes</h3>
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="font-heading text-xl font-semibold">How a week goes</h3>
+        <Link to="/help" className="text-sm text-primary underline underline-offset-4">
+          Read the rules
+        </Link>
+      </div>
       <ol className="flex flex-col gap-4">
         {steps.map(([title, text], index) => (
           <li key={title} className="flex gap-3">
