@@ -97,6 +97,10 @@ and set `USGS_API_KEY` in a `.env` file next to `docker-compose.yml`.
 
 Each source is one adapter in `api/app/sources/`.
 
+Site pages for wells also show the well's long record of hand measurements, read live from
+the [Weaver API](https://weaver-api.newmexicowaterdata.org) when the page opens. Weaver has
+no stream or rain readings, and its well levels are too far apart to score.
+
 ## Scoring
 
 A game runs from Monday 5 PM to Saturday 5 PM, Mountain Time.

@@ -76,6 +76,12 @@ class StartWeek(BaseModel):
     turns: int
 
 
+class WellLevel(BaseModel):
+    measured_at: datetime
+    # Feet below the ground.
+    depth: float
+
+
 class ReplayOptions(BaseModel):
     starts: list[StartWeek]
     lineup: dict[SiteType, int]

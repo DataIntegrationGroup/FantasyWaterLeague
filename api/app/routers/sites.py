@@ -14,9 +14,12 @@ from app.schemas import (
     ObservationOut,
     Point,
     SiteCollection,
+    WellLevel,
     SiteFeature,
     SiteSummary,
 )
+from app.sources import weaver
+from app.sources.base import SourceError
 
 router = APIRouter(prefix="/sites", tags=["sites"])
 
@@ -94,6 +97,19 @@ def get_outlook(site_id: int, session: SessionDep) -> LiveOutlook:
     if site is None:
         raise HTTPException(status_code=404, detail="Site not found")
     return live_outlook(session, site, datetime.now(UTC))
+
+
+@router.get("/{site_id}/history")
+def get_well_history(site_id: int, session: SessionDep) -> list[WellLevel]:
+    """A well's long record of hand measurements, from Weaver. Empty for other sites."""
+    site = session.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="Site not found")
+    try:
+        levels = weaver.fetch_levels(site)
+    except SourceError as error:
+        raise HTTPException(status_code=502, detail="Weaver didn't answer") from error
+    return [WellLevel(measured_at=at, depth=depth) for at, depth in levels]
 
 
 @router.get("/{site_id}/observations")

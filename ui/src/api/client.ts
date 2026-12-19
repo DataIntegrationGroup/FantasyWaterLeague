@@ -47,6 +47,8 @@ export type LiveOutlook = Outlook & {
   game: { start: string; end: string; first: number | null; slots: Slots; points: number[] }
 }
 
+export type WellLevel = { measured_at: string; depth: number }
+
 export type BetOffer = { site_id: number; line: number }
 
 export type ReplayPool = { sites: Outlook[]; bets: BetOffer[] }
@@ -134,6 +136,7 @@ export const getSites = () => get<SiteCollection>('/sites')
 
 // Old games can hold sites that have since stopped reporting.
 export const getAllSites = () => get<SiteCollection>('/sites?include_inactive=true')
+export const getWellHistory = (siteId: number) => get<WellLevel[]>(`/sites/${siteId}/history`)
 export const getOutlook = (siteId: number) => get<LiveOutlook>(`/sites/${siteId}/outlook`)
 
 export function getObservations(siteId: number, start: Date): Promise<Observation[]> {

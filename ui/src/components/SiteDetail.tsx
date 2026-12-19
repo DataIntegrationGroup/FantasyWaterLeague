@@ -20,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { WellHistory } from '@/components/WellHistory'
 import { formatTime, SITE_TYPES, SOURCE_LABELS } from '@/sites'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -108,6 +109,8 @@ export function SiteDetail({ site }: { site: Site }) {
           </TableBody>
         </Table>
       )}
+
+      {site.site_type === 'groundwater_well' && <WellHistory siteId={site.id} />}
     </div>
   )
 }

@@ -73,9 +73,14 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = []) {
         ? observations
         : url.endsWith('/sites')
           ? { type: 'FeatureCollection', features: sites }
-          : url.endsWith('/outlook')
-            ? outlookOf(url)
-            : { status: 'ok' }
+          : url.endsWith('/history')
+            ? [
+                { measured_at: '1994-03-20T12:00:00Z', depth: 131.5 },
+                { measured_at: '2026-11-06T17:50:00Z', depth: 129.72 },
+              ]
+            : url.endsWith('/outlook')
+              ? outlookOf(url)
+              : { status: 'ok' }
       return { ok: true, json: async () => body }
     }),
   )
@@ -139,6 +144,9 @@ describe('App', () => {
     expect(screen.getByText('129.72 ft')).toBeInTheDocument()
     expect(await screen.findByRole('cell', { name: '129.72' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'Nov 6, 2026, 10:50 AM' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('img', { name: 'Depth to water from 1994 to 2026, 2 measurements' }),
+    ).toBeInTheDocument()
   })
 
   it('shows what a site scored in the current game', async () => {
