@@ -3,6 +3,7 @@ from app.models.ingestion_run import IngestionRun, RunKind, RunStatus
 from app.models.observation import Observation
 from app.models.replay import Replay, ReplayBet, ReplayPick, SiteForecast, SiteWeek
 from app.models.site import Site, SiteType, SourceName
+from app.models.team import Team
 
 __all__ = [
     "Base",
@@ -18,4 +19,5 @@ __all__ = [
     "SiteType",
     "SiteWeek",
     "SourceName",
+    "Team",
 ]

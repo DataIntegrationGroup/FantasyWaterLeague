@@ -1,3 +1,6 @@
+import { readableName } from '@/names'
+import type { Emblem, TeamColor } from '@/team'
+
 export type Health = { status: string }
 
 export type SiteType = 'stream_gauge' | 'groundwater_well' | 'rain_gauge'
@@ -95,6 +98,10 @@ export type Replay = {
 
 export type Trade = { drop: number; add: number }
 
+export type GameScores = { start: string; end: string; scores: SiteScore[] }
+
+export type Team = { name: string; color: TeamColor; emblem: Emblem }
+
 export type AuthConfig = {
   login_required: boolean
   authority: string | null
@@ -132,10 +139,22 @@ const get = <T>(path: string) => request<T>(path)
 
 export const getHealth = () => get<Health>('/health')
 export const getAuthConfig = () => get<AuthConfig>('/auth/config')
-export const getSites = () => get<SiteCollection>('/sites')
+export const getSites = () => getCatalog('/sites')
 
 // Old games can hold sites that have since stopped reporting.
-export const getAllSites = () => get<SiteCollection>('/sites?include_inactive=true')
+export const getAllSites = () => getCatalog('/sites?include_inactive=true')
+
+async function getCatalog(path: string): Promise<SiteCollection> {
+  const catalog = await get<SiteCollection>(path)
+  return {
+    ...catalog,
+    features: catalog.features.map((feature) => ({
+      ...feature,
+      properties: { ...feature.properties, name: readableName(feature.properties.name) },
+    })),
+  }
+}
+
 export const getWellHistory = (siteId: number) => get<WellLevel[]>(`/sites/${siteId}/history`)
 export const getOutlook = (siteId: number) => get<LiveOutlook>(`/sites/${siteId}/outlook`)
 
@@ -143,6 +162,11 @@ export function getObservations(siteId: number, start: Date): Promise<Observatio
   const query = new URLSearchParams({ start: start.toISOString(), limit: '10000' })
   return get(`/sites/${siteId}/observations?${query}`)
 }
+
+export const getScores = () => get<GameScores>('/scores')
+
+export const getTeam = () => get<Team | null>('/team')
+export const saveTeam = (team: Team) => request<Team>('/team', team)
 
 export const getReplayOptions = () => get<ReplayOptions>('/replays/options')
 export const getStartingPool = (week: string) => get<ReplayPool>(`/replays/pool?start=${week}`)

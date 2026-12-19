@@ -1,21 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
-import { HistoryIcon, MapIcon } from 'lucide-react'
-import { useState } from 'react'
+import { HouseIcon, MapIcon, PlayIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { getHealth, getSites } from '@/api/client'
 import { AppShell, type AppShellNavGroup } from '@/components/app-shell'
+import { HomePage } from '@/components/home/HomePage'
 import { ModeToggle } from '@/components/mode-toggle'
 import { ReplayPages } from '@/components/replay/ReplayPages'
 import { SiteDetail } from '@/components/SiteDetail'
 import { SitesPage } from '@/components/SitesPage'
+import { TeamBadge } from '@/components/team/TeamBadge'
 import { UserMenu } from '@/components/UserMenu'
 import { Badge } from '@/components/ui/badge'
+import { TEAM_COLORS, useTeam } from '@/team'
 
 const NAV: AppShellNavGroup[] = [
   {
     items: [
-      { label: 'Sites', href: '/', icon: MapIcon },
-      { label: 'Replay', href: '/replay', icon: HistoryIcon },
+      { label: 'Home', href: '/', icon: HouseIcon },
+      { label: 'Play', href: '/replay', icon: PlayIcon },
+      { label: 'Map', href: '/sites', icon: MapIcon },
     ],
   },
 ]
@@ -25,18 +29,22 @@ const REFRESH_MS = 10 * 60_000
 
 export default function App() {
   const { pathname } = useLocation()
-  const onMap = pathname === '/'
+  const onMap = pathname === '/sites'
   const health = useQuery({ queryKey: ['health'], queryFn: getHealth })
   const catalog = useQuery({
     queryKey: ['sites'],
     queryFn: getSites,
     refetchInterval: (query) => (query.state.data?.features.length ? REFRESH_MS : EMPTY_REFRESH_MS),
   })
+  const { team } = useTeam()
+  // On the root, so it also reaches what opens over the page.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--team', TEAM_COLORS[team.color].value)
+  }, [team.color])
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   const sites = catalog.data?.features ?? []
   const selected = sites.find((site) => site.id === selectedId) ?? null
-  const status = health.isPending ? 'checking' : health.isError ? 'unreachable' : health.data.status
 
   return (
     <AppShell
@@ -46,10 +54,16 @@ export default function App() {
       pathname={pathname}
       renderLink={({ href, ...props }) => <Link to={href} {...props} />}
       storageKey="fantasy-water-league"
-      header={<h1 className="truncate font-heading font-semibold">Fantasy Water League</h1>}
+      header={
+        <div className="flex min-w-0 items-center gap-2">
+          <TeamBadge team={team} className="size-7" />
+          <h1 className="truncate font-heading font-semibold">Fantasy Water League</h1>
+        </div>
+      }
       actions={
         <>
-          <Badge variant={health.isError ? 'destructive' : 'outline'}>API: {status}</Badge>
+          {/* Only worth the player's attention when something is wrong. */}
+          {health.isError && <Badge variant="destructive">Can't reach the league</Badge>}
           <ModeToggle />
           <UserMenu />
         </>
@@ -58,8 +72,9 @@ export default function App() {
       panel={onMap && selected && <SiteDetail key={selected.id} site={selected.properties} />}
     >
       <Routes>
+        <Route index element={<HomePage sites={sites} onSelectSite={setSelectedId} />} />
         <Route
-          index
+          path="/sites"
           element={
             <SitesPage
               sites={sites}

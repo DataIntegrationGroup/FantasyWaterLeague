@@ -90,8 +90,8 @@ export function PickTable({ pool, week, picked, full, onToggle }: Props) {
         <TableHeader>
           <TableRow>
             <TableHead>Site</TableHead>
-            <TableHead className="w-24 text-right">{label}</TableHead>
-            <TableHead className="w-24">
+            <TableHead className="w-22 text-right">{label}</TableHead>
+            <TableHead className="w-20">
               <span className="sr-only">Pick</span>
             </TableHead>
           </TableRow>
@@ -115,7 +115,7 @@ export function PickTable({ pool, week, picked, full, onToggle }: Props) {
                         aria-hidden="true"
                         className={`size-4 shrink-0 text-muted-foreground ${isOpen ? '' : '-rotate-90'}`}
                       />
-                      <span className="truncate">{site.name}</span>
+                      <span className="line-clamp-2 whitespace-normal">{site.name}</span>
                     </button>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">

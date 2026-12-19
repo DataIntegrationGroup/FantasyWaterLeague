@@ -65,10 +65,20 @@ function outlookOf(url: string) {
   }
 }
 
-function stubApi(sites: SiteFeature[], observations: Observation[] = []) {
+const SEASON = {
+  id: 7,
+  first_week: '2026-08-10',
+  turn: 2,
+  turns: 5,
+  points: 126.65,
+  history: [{ turn: 1, start: '2026-08-10T17:00:00-06:00' }],
+}
+
+function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays: object[] = []) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return { ok: true, json: async () => JSON.parse(`${init.body}`) }
       const body = url.includes('/observations')
         ? observations
         : url.endsWith('/sites')
@@ -80,18 +90,24 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = []) {
               ]
             : url.endsWith('/outlook')
               ? outlookOf(url)
-              : { status: 'ok' }
+              : url.endsWith('/scores')
+                ? { start: GAME_START, end: GAME_START, scores: [{ site_id: 1, points: 12.5 }] }
+                : url.endsWith('/replays')
+                  ? replays
+                  : url.endsWith('/team')
+                    ? null
+                    : { status: 'ok' }
       return { ok: true, json: async () => body }
     }),
   )
 }
 
-function renderApp() {
+function renderApp(path = '/sites') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
           <App />
         </MemoryRouter>
       </TooltipProvider>
@@ -105,18 +121,48 @@ describe('App', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows the API status and puts the sites on the map', async () => {
+  it('puts the sites on the map', async () => {
     stubApi([EMBUDO, MG030])
     renderApp()
-    expect(await screen.findByText('API: ok')).toBeInTheDocument()
-    expect(await screen.findByText('RIO GRANDE AT EMBUDO, NM|MG-030')).toBeInTheDocument()
+    expect(await screen.findByText('Rio Grande at Embudo|MG-030')).toBeInTheDocument()
   })
 
   it('says when the API is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }))
     renderApp()
-    expect(await screen.findByText('API: unreachable')).toBeInTheDocument()
+    expect(await screen.findByText("Can't reach the league")).toBeInTheDocument()
     expect(await screen.findByText('Could not load the sites.')).toBeInTheDocument()
+  })
+
+  it('greets a new player and names their team', async () => {
+    stubApi([EMBUDO])
+    renderApp('/')
+    expect(await screen.findByRole('button', { name: 'Start a season' })).toHaveAttribute(
+      'href',
+      '/replay/new',
+    )
+    expect(screen.getByText('How a week goes')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Name your team' }))
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Mud Puppies' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Chile red' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Turtle' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save team' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Mud Puppies', hidden: true }),
+    ).toBeInTheDocument()
+    expect(document.documentElement.style.getPropertyValue('--team')).toBe('#b7301f')
+  })
+
+  it('leads back to the season being played, and to the sites that are rising', async () => {
+    stubApi([EMBUDO], [], [SEASON])
+    renderApp('/')
+    expect(await screen.findByRole('button', { name: 'Set up week 3' })).toHaveAttribute(
+      'href',
+      '/replay/7',
+    )
+    fireEvent.click(await screen.findByRole('link', { name: /Rio Grande at Embudo/ }))
+    expect(await screen.findByText('12.50 points')).toBeInTheDocument()
   })
 
   it('says so when no data has been pulled yet', async () => {
@@ -138,7 +184,7 @@ describe('App', () => {
       [{ observed_at: '2026-11-06T17:50:00Z', value: 129.72, qualifier: null }],
     )
     renderApp()
-    await screen.findByText(/EMBUDO/)
+    await screen.findByText(/Embudo/)
     fireEvent.change(screen.getByLabelText('Find a site'), { target: { value: 'mg-0' } })
     fireEvent.click(screen.getByRole('button', { name: 'MG-030' }))
     expect(screen.getByText('129.72 ft')).toBeInTheDocument()
@@ -152,10 +198,10 @@ describe('App', () => {
   it('shows what a site scored in the current game', async () => {
     stubApi([EMBUDO, MG030])
     renderApp()
-    await screen.findByText(/EMBUDO/)
+    await screen.findByText(/Embudo/)
     const search = screen.getByLabelText('Find a site')
     fireEvent.change(search, { target: { value: 'embudo' } })
-    fireEvent.click(screen.getByRole('button', { name: 'RIO GRANDE AT EMBUDO, NM' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rio Grande at Embudo' }))
     expect(await screen.findByText('12.50 points')).toBeInTheDocument()
     expect(screen.getByText(/Dec 14, 2026, 5:00 PM/)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Gage height chart, now 4.50 ft' })).toBeInTheDocument()

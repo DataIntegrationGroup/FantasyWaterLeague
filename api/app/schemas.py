@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models import RunKind, RunStatus, SiteType, SourceName
 
@@ -212,3 +212,11 @@ class ReplayRun(BaseModel):
     start: datetime
     end: datetime
     sites: list[SiteRun]
+
+
+class TeamLook(BaseModel):
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=30)
+    color: Literal["acequia", "chile", "cottonwood", "juniper", "plum", "turquoise"]
+    emblem: Literal["fish", "bird", "turtle", "rabbit", "snail", "squirrel"]

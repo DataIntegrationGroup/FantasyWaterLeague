@@ -122,6 +122,9 @@ A replay is a solo game over past weeks, at `/replay`. The player picks 6 stream
 and 3 rain gauges at a past Monday, then watches that week play back in three-hour steps.
 Before each later week they may trade up to two sites.
 
+Every week has the same four steps: lineup, bets, watch, result. The home page leads to the
+next one. A player can also name a team and pick its color and emblem (`/api/v1/team`).
+
 To choose, they see each site's points in up to eight earlier weeks, its usual (median)
 week, and the forecast issued before the game. They never see a week that hasn't been
 played.

@@ -108,7 +108,9 @@ describe('replays', () => {
                   ? replayAt(1, [1, 3, 4])
                   : url.endsWith('/replays')
                     ? []
-                    : { status: 'ok' }
+                    : url.endsWith('/team')
+                      ? null
+                      : { status: 'ok' }
         return { ok: true, status: 200, json: async () => body }
       }),
     )
@@ -121,29 +123,35 @@ describe('replays', () => {
   it('starts a replay with a full lineup', async () => {
     answer = { status: 201, body: replayAt(1, [2, 3, 4]) }
     renderAt('/replay')
-    const play = await screen.findByRole('button', { name: 'Play the first week' })
-    expect(play).toBeDisabled()
+    const next = await screen.findByRole('button', { name: 'Next: bets' })
+    expect(next).toBeDisabled()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a stream' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Pick Site 2' }))
-    expect(screen.getByRole('button', { name: 'Pick Site 1' })).toBeDisabled()
+    // That was the only place for a stream, so the list closes.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Remove Site 2' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Fill at random' }))
-    expect(screen.getByText('3 of 3 picked, 0 of 1 bets')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: 'Bets 0/1' }))
+    expect(screen.getByText('3 of 3 picked')).toBeInTheDocument()
+    fireEvent.click(next)
     const bet = within(await screen.findByRole('group', { name: 'Bet on Site 5' }))
     fireEvent.click(bet.getByRole('button', { name: 'over' }))
     const other = within(screen.getByRole('group', { name: 'Bet on Site 4' }))
     expect(other.getByRole('button', { name: 'under' })).toBeDisabled()
-    fireEvent.click(play)
+    expect(screen.getByText('All your bets are in')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Play week 1' }))
 
     // The week unfolds first, and gives nothing away.
-    expect(await screen.findByText('0.00 points')).toBeInTheDocument()
+    expect(await screen.findByText('0.0 points')).toBeInTheDocument()
     expect(screen.getByText('Open')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Skip to the end' }))
     // Seven points from each of three sites, and the bet.
-    expect(screen.getByText('31.00 points')).toBeInTheDocument()
+    expect(screen.getByText('31.0 points')).toBeInTheDocument()
     expect(screen.getByText('Won')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(await screen.findByText('Bets for week 2')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'See the result' }))
+    expect(screen.getByText(/You won 1 of 1 bet/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Set up week 2' }))
+    expect(await screen.findByText('0 of 1 trades made')).toBeInTheDocument()
     expect(posts).toEqual([
       {
         url: '/api/v1/replays',
@@ -157,7 +165,8 @@ describe('replays', () => {
   })
 
   it('shows what is known about a site before it is picked', async () => {
-    renderAt('/replay')
+    renderAt('/replay/new')
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a stream' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Site 5' }))
     expect(screen.getByText('Rises 0.25 ft, 5.0 points')).toBeInTheDocument()
     expect(screen.getByText('Rises 0.50 ft, 8.0 points')).toBeInTheDocument()
@@ -175,12 +184,13 @@ describe('replays', () => {
     expect(picker.queryByRole('button', { name: 'Pick Site 3' })).not.toBeInTheDocument()
     fireEvent.click(pick)
 
-    expect(await screen.findByText('1 of 1 trades, 0 of 1 bets')).toBeInTheDocument()
+    expect(await screen.findByText('1 of 1 trades made')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Trade Site 3', hidden: true })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Trade and play week 2', hidden: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next: bets', hidden: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Play week 2', hidden: true }))
 
     fireEvent.click(await screen.findByRole('button', { name: 'Skip to the end' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(screen.getByRole('button', { name: 'See the result' }))
     expect(await screen.findByText('Final score')).toBeInTheDocument()
     expect(posts).toEqual([
       {
@@ -188,13 +198,16 @@ describe('replays', () => {
         body: { turn: 2, trades: [{ drop: 1, add: 5 }], bets: [] },
       },
     ])
-    await waitFor(() => expect(screen.queryByText(/Play week/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/Set up week/)).not.toBeInTheDocument())
   })
 
   it('shows why a turn was refused', async () => {
     answer = { status: 422, body: { detail: 'That turn was already played' } }
     renderAt('/replay/7')
-    fireEvent.click(await screen.findByRole('button', { name: 'Play week 2' }))
+    const next = await screen.findByRole('button', { name: 'Next: bets' })
+    await waitFor(() => expect(next).toBeEnabled())
+    fireEvent.click(next)
+    fireEvent.click(screen.getByRole('button', { name: 'Play week 2' }))
     expect(await screen.findByText('That turn was already played')).toBeInTheDocument()
   })
 })

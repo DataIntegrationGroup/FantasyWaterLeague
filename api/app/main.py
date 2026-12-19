@@ -4,7 +4,7 @@ from posthog.integrations.asgi import PosthogASGIMiddleware
 
 from app.auth import check_auth_configuration, current_user
 from app.observability import get_posthog
-from app.routers import auth, health, ingestion, replays, scores, sites
+from app.routers import auth, health, ingestion, replays, scores, sites, team
 from app.settings import get_settings
 
 
@@ -24,7 +24,7 @@ def create_app() -> FastAPI:
         app.add_middleware(PosthogASGIMiddleware, client=posthog)
     for module in (health, auth):
         app.include_router(module.router, prefix="/api/v1")
-    for module in (sites, scores, replays, ingestion):
+    for module in (sites, scores, replays, team, ingestion):
         app.include_router(
             module.router, prefix="/api/v1", dependencies=[Depends(current_user)]
         )

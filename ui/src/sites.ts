@@ -1,8 +1,11 @@
+import { CloudRainIcon, DropletIcon, type LucideIcon, WavesIcon } from 'lucide-react'
 import type { Site, SiteType, SourceName, Swing } from './api/client'
 
 type SiteTypeInfo = {
   label: string
   shortLabel: string
+  one: string
+  icon: LucideIcon
   measures: string
   // A chart token from the design system theme, used on the map and in the legend.
   color: 'chart-1' | 'chart-2' | 'chart-3'
@@ -13,6 +16,8 @@ export const SITE_TYPES: Record<SiteType, SiteTypeInfo> = {
   stream_gauge: {
     label: 'Stream gauges',
     shortLabel: 'Streams',
+    one: 'stream',
+    icon: WavesIcon,
     measures: 'Gage height',
     color: 'chart-1',
     historyDays: 7,
@@ -21,6 +26,8 @@ export const SITE_TYPES: Record<SiteType, SiteTypeInfo> = {
   groundwater_well: {
     label: 'Groundwater wells',
     shortLabel: 'Wells',
+    one: 'well',
+    icon: DropletIcon,
     measures: 'Depth to water',
     color: 'chart-2',
     historyDays: 730,
@@ -28,6 +35,8 @@ export const SITE_TYPES: Record<SiteType, SiteTypeInfo> = {
   rain_gauge: {
     label: 'Rain gauges',
     shortLabel: 'Rain',
+    one: 'rain gauge',
+    icon: CloudRainIcon,
     measures: 'Rain',
     color: 'chart-3',
     historyDays: 7,

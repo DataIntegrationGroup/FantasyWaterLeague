@@ -1,39 +1,69 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ShuffleIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
+  getReplayOptions,
   getStartingPool,
   type ReplayOptions,
   type Site,
   type SiteType,
   startReplay,
 } from '@/api/client'
-import { BetPicker, type Bets } from '@/components/replay/BetPicker'
-import { joinPool, PickTable, type PoolSite } from '@/components/replay/PickTable'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import type { Bets } from '@/components/replay/BetPicker'
+import { LineupBoard } from '@/components/replay/LineupBoard'
+import { joinPool, type PoolSite } from '@/components/replay/PickTable'
+import { type PlanStep, PlanWeek } from '@/components/replay/PlanWeek'
+import { SitePicker } from '@/components/replay/SitePicker'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ALL_TYPES, formatWeek, SITE_TYPES } from '@/sites'
 
-type Props = { options: ReplayOptions; sites: Map<number, Site> }
+export function NewReplay({ sites }: { sites: Map<number, Site> }) {
+  const options = useQuery({
+    queryKey: ['replay-options'],
+    queryFn: getReplayOptions,
+    // The first weeks load a minute or two after the API first starts.
+    refetchInterval: (query) => (query.state.data?.starts.length ? false : 10_000),
+  })
+  if (options.isPending) return <Skeleton aria-label="Loading" className="h-64" />
+  if (options.isError) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>Could not load the past weeks.</AlertDescription>
+      </Alert>
+    )
+  }
+  if (options.data.starts.length === 0) {
+    return (
+      <Alert>
+        <AlertTitle>No past weeks yet</AlertTitle>
+        <AlertDescription>They load after the first data pull finishes.</AlertDescription>
+      </Alert>
+    )
+  }
+  return <FirstWeek options={options.data} sites={sites} />
+}
 
-export function NewReplay({ options, sites }: Props) {
+function FirstWeek({ options, sites }: { options: ReplayOptions; sites: Map<number, Site> }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [week, setWeek] = useState(options.starts[0].week)
+  const [start, setStart] = useState(options.starts[0])
+  const [step, setStep] = useState<PlanStep>('Lineup')
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [bets, setBets] = useState<Bets>(new Map())
+  const [picking, setPicking] = useState<SiteType | null>(null)
   const choices = useQuery({
-    queryKey: ['replay-pool', week],
-    queryFn: () => getStartingPool(week),
+    queryKey: ['replay-pool', start.week],
+    queryFn: () => getStartingPool(start.week),
   })
-  const start = useMutation({
+  const play = useMutation({
     mutationFn: () =>
       startReplay(
-        week,
+        start.week,
         [...picked],
         [...bets].map(([site_id, over]) => ({ site_id, over })),
       ),
@@ -46,13 +76,18 @@ export function NewReplay({ options, sites }: Props) {
 
   const pool = joinPool(choices.data?.sites ?? [], sites)
   const ofType = (type: SiteType) => pool.filter(({ site }) => site.site_type === type)
-  const countOf = (type: SiteType) => ofType(type).filter(({ site }) => picked.has(site.id)).length
+  const countOf = (type: SiteType, from = picked) =>
+    ofType(type).filter(({ site }) => from.has(site.id)).length
   const size = ALL_TYPES.reduce((sum, type) => sum + options.lineup[type], 0)
 
   function toggle(siteId: number) {
     const next = new Set(picked)
     if (!next.delete(siteId)) next.add(siteId)
     setPicked(next)
+    // The last place of this kind is filled, so go back to the lineup.
+    if (picking && next.has(siteId) && countOf(picking, next) >= options.lineup[picking]) {
+      setPicking(null)
+    }
   }
 
   function fillAtRandom() {
@@ -67,91 +102,93 @@ export function NewReplay({ options, sites }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <Field>
-        <FieldLabel htmlFor="first-week">First week</FieldLabel>
-        <NativeSelect
-          id="first-week"
-          value={week}
-          onChange={(event) => {
-            setWeek(event.target.value)
-            setPicked(new Set())
-            setBets(new Map())
-          }}
-        >
-          {options.starts.map((option) => (
-            <NativeSelectOption key={option.week} value={option.week}>
-              {formatWeek(option.week)} ({option.turns} {option.turns === 1 ? 'week' : 'weeks'} to
-              play)
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
-
-      {choices.isPending && <Skeleton aria-label="Loading sites" className="h-64" />}
-      {choices.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>Could not load the sites.</AlertDescription>
-        </Alert>
-      )}
-      {choices.isSuccess && (
-        <Tabs defaultValue={ALL_TYPES[0]}>
-          <TabsList className="w-full">
-            {ALL_TYPES.map((type) => (
-              <TabsTrigger key={type} value={type}>
-                {SITE_TYPES[type].shortLabel} {countOf(type)}/{options.lineup[type]}
-              </TabsTrigger>
-            ))}
-            <TabsTrigger value="bets">
-              Bets {bets.size}/{options.max_bets}
-            </TabsTrigger>
-          </TabsList>
-          {ALL_TYPES.map((type) => (
-            <TabsContent key={type} value={type}>
-              <PickTable
-                pool={ofType(type)}
-                week={week}
-                picked={picked}
-                full={countOf(type) >= options.lineup[type]}
-                onToggle={toggle}
-              />
-            </TabsContent>
-          ))}
-          <TabsContent value="bets">
-            <BetPicker
-              offers={choices.data.bets}
-              pool={pool}
-              week={week}
-              bets={bets}
-              maxBets={options.max_bets}
-              betPoints={options.bet_points}
-              onChange={setBets}
+    <>
+      <PlanWeek
+        number={1}
+        weeks={start.turns}
+        week={start.week}
+        options={options}
+        choices={choices}
+        pool={pool}
+        step={step}
+        onStep={setStep}
+        bets={bets}
+        onBets={setBets}
+        ready={picked.size === size}
+        play={play}
+        summary={`${picked.size} of ${size} picked`}
+        extra={
+          picked.size < size && (
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={fillAtRandom}
+              disabled={!choices.isSuccess}
+            >
+              <ShuffleIcon />
+              Fill at random
+            </Button>
+          )
+        }
+        lineup={
+          <div className="flex flex-col gap-6">
+            <Field className="max-w-sm">
+              <FieldLabel htmlFor="first-week">Season starts</FieldLabel>
+              <NativeSelect
+                id="first-week"
+                value={start.week}
+                onChange={(event) => {
+                  const chosen = options.starts.find(({ week }) => week === event.target.value)
+                  if (chosen) setStart(chosen)
+                  setPicked(new Set())
+                  setBets(new Map())
+                }}
+              >
+                {options.starts.map(({ week, turns }) => (
+                  <NativeSelectOption key={week} value={week}>
+                    {formatWeek(week)} ({turns} {turns === 1 ? 'week' : 'weeks'} to play)
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <LineupBoard
+              size={options.lineup}
+              onAdd={setPicking}
+              slots={pool
+                .filter(({ site }) => picked.has(site.id))
+                .map(({ site, outlook }) => ({
+                  site,
+                  outlook,
+                  action: (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={`Remove ${site.name}`}
+                      onClick={() => toggle(site.id)}
+                    >
+                      <XIcon />
+                    </Button>
+                  ),
+                }))}
             />
-          </TabsContent>
-        </Tabs>
-      )}
-
-      {start.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>{start.error.message}</AlertDescription>
-        </Alert>
-      )}
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-background py-3">
-        <p className="mr-auto text-sm text-muted-foreground">
-          {picked.size} of {size} picked, {bets.size} of {options.max_bets} bets
-        </p>
-        <Button
-          variant="outline"
-          onClick={fillAtRandom}
-          disabled={!choices.isSuccess || picked.size === size}
-        >
-          Fill at random
-        </Button>
-        <Button onClick={() => start.mutate()} disabled={picked.size !== size || start.isPending}>
-          Play the first week
-        </Button>
-      </div>
-    </div>
+          </div>
+        }
+      />
+      <SitePicker
+        title={picking && `Pick ${SITE_TYPES[picking].label.toLowerCase()}`}
+        description={
+          picking &&
+          `${countOf(picking)} of ${options.lineup[picking]} picked. Open a site to see its recent weeks.`
+        }
+        pool={picking ? ofType(picking) : []}
+        status={choices.status}
+        week={start.week}
+        picked={picked}
+        full={picking !== null && countOf(picking) >= options.lineup[picking]}
+        onToggle={toggle}
+        onClose={() => setPicking(null)}
+      />
+    </>
   )
 }
 

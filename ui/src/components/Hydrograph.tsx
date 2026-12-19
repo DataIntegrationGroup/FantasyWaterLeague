@@ -137,7 +137,7 @@ export function Hydrograph({ type, start, measured = [], forecast, steps }: Prop
         ))}
       </div>
       <figcaption className="min-h-4 text-xs text-muted-foreground tabular-nums">
-        {readout?.filter(Boolean).join(' · ')}
+        {readout?.filter(Boolean).join(', ')}
       </figcaption>
     </figure>
   )

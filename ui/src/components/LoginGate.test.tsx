@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { User } from 'oidc-client-ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getSites } from '@/api/client'
+import { getScores } from '@/api/client'
 import { LoginGate } from './LoginGate'
 import { UserMenu } from './UserMenu'
 
@@ -10,9 +10,9 @@ const AUTHORITY = 'https://auth.example.org/application/o/water-league/'
 const LOGIN_ON = { login_required: true, authority: AUTHORITY, client_id: 'water-league' }
 const LOGIN_OFF = { login_required: false, authority: null, client_id: null }
 
-function stubApi(config: object, sitesStatus = 200) {
+function stubApi(config: object, scoresStatus = 200) {
   const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
-    const status = url.endsWith('/sites') ? sitesStatus : 200
+    const status = url.endsWith('/scores') ? scoresStatus : 200
     return { ok: status === 200, status, json: async () => config }
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -74,8 +74,8 @@ describe('LoginGate', () => {
     signIn()
     renderGate()
     await screen.findByText('The game')
-    await getSites()
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/sites', {
+    await getScores()
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/scores', {
       headers: { Authorization: 'Bearer the-token' },
     })
   })
@@ -85,7 +85,7 @@ describe('LoginGate', () => {
     signIn()
     renderGate()
     await screen.findByText('The game')
-    await expect(getSites()).rejects.toThrow('401')
+    await expect(getScores()).rejects.toThrow('401')
     expect(await screen.findByText('Your session ended. Sign in again.')).toBeInTheDocument()
     expect(screen.queryByText('The game')).not.toBeInTheDocument()
   })
