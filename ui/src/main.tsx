@@ -4,9 +4,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import App from './App'
+import { startAnalytics } from './analytics'
 import { LoginGate } from './components/LoginGate'
 import { TooltipProvider } from './components/ui/tooltip'
 import './index.css'
+
+startAnalytics()
 
 const queryClient = new QueryClient()
 

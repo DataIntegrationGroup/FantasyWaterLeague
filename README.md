@@ -53,13 +53,25 @@ in Authentik:
   application.
 
 Then set these for the API (locally, in a `.env` file next to `docker-compose.yml`). The
-UI asks the API for them, so it needs no settings of its own.
+UI asks the API for them.
 
 ```bash
 AUTHENTIK_DISABLE_AUTHENTICATION=false
 AUTHENTIK_URL=https://<authentik host>/application/o/<application slug>/
 AUTHENTIK_CLIENT_ID=<client ID>
 ```
+
+## PostHog
+
+Errors go to PostHog once it has a project API key, and so do page views. Without a key
+nothing is sent.
+
+- API and ingest worker: set `POSTHOG_KEY` in a `.env` file next to `docker-compose.yml`.
+- Web pages: copy `ui/.env.example` to `ui/.env.local` and set `VITE_POSTHOG_KEY`. Vite
+  builds it into the pages, so restart `npm run dev` or rebuild after changing it.
+
+Both use PostHog's US cloud unless `POSTHOG_HOST` or `VITE_POSTHOG_HOST` says otherwise.
+The pages don't record clicks or sessions, and they send addresses without their query.
 
 ## Sites and data
 
