@@ -85,6 +85,19 @@ and set `USGS_API_KEY` in a `.env` file next to `docker-compose.yml`.
 
 Each source is one adapter in `api/app/sources/`.
 
+## Scoring
+
+A game runs from Monday 5 PM to Saturday 5 PM, Mountain Time.
+
+| Site | Points |
+| --- | --- |
+| Stream gauge | Percent the stream rose, from its first reading of the game to its highest. Streams that start below 1 ft count as starting at 1 ft. |
+| Groundwater well | Percent the depth to water shrank, from the first reading to the shallowest |
+| Rain gauge | 10 per inch |
+
+The rules are in `api/app/scoring.py`. `GET /api/v1/scores` returns every site's points
+for the current game, and `?at=<time>` for an earlier one.
+
 ## UI components
 
 Components come from the Data Services design system with the Ocotillo theme. Files in

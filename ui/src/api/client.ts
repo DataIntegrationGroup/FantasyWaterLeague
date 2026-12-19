@@ -27,6 +27,12 @@ export type SiteCollection = { type: 'FeatureCollection'; features: SiteFeature[
 
 export type Observation = { observed_at: string; value: number; qualifier: string | null }
 
+export type GameScores = {
+  start: string
+  end: string
+  scores: { site_id: number; points: number }[]
+}
+
 export type AuthConfig = {
   login_required: boolean
   authority: string | null
@@ -57,6 +63,8 @@ async function get<T>(path: string): Promise<T> {
 export const getHealth = () => get<Health>('/health')
 export const getAuthConfig = () => get<AuthConfig>('/auth/config')
 export const getSites = () => get<SiteCollection>('/sites')
+
+export const getScores = () => get<GameScores>('/scores')
 
 export function getObservations(siteId: number, start: Date): Promise<Observation[]> {
   const query = new URLSearchParams({ start: start.toISOString(), limit: '10000' })

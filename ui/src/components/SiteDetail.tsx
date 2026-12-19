@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { getObservations, type Site } from '@/api/client'
+import { getObservations, getScores, type Site } from '@/api/client'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -23,6 +23,8 @@ export function SiteDetail({ site }: { site: Site }) {
     queryKey: ['observations', site.id],
     queryFn: () => getObservations(site.id, new Date(Date.now() - type.historyDays * DAY_MS)),
   })
+  const game = useQuery({ queryKey: ['scores'], queryFn: getScores, refetchInterval: 10 * 60_000 })
+  const score = game.data?.scores.find((other) => other.site_id === site.id)
   const readings = observations.data ?? []
   const rainTotal = readings.reduce((sum, reading) => sum + reading.value, 0)
   const isRain = site.site_type === 'rain_gauge'
@@ -56,6 +58,17 @@ export function SiteDetail({ site }: { site: Site }) {
             </p>
           </div>
         )
+      )}
+
+      {game.data && (
+        <div>
+          <p className="font-heading text-3xl font-semibold tabular-nums">
+            {score ? `${score.points.toFixed(2)} points` : 'No points'}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {score ? 'In' : 'No readings in'} the game that started {formatTime(game.data.start)}
+          </p>
+        </div>
       )}
 
       {observations.isPending && <Skeleton aria-label="Loading readings" className="h-64" />}

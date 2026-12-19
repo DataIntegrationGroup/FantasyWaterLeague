@@ -58,3 +58,14 @@ class AuthConfig(BaseModel):
     login_required: bool
     authority: str | None = None
     client_id: str | None = None
+
+
+class SiteScore(BaseModel):
+    site_id: int
+    points: float
+
+
+class GameScores(BaseModel):
+    start: datetime
+    end: datetime
+    scores: list[SiteScore]

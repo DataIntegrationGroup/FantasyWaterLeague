@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth import check_auth_configuration, current_user
 from app.observability import init_sentry
-from app.routers import auth, health, ingestion, sites
+from app.routers import auth, health, ingestion, scores, sites
 from app.settings import get_settings
 
 
@@ -22,7 +22,7 @@ def create_app() -> FastAPI:
     )
     for module in (health, auth):
         app.include_router(module.router, prefix="/api/v1")
-    for module in (sites, ingestion):
+    for module in (sites, scores, ingestion):
         app.include_router(
             module.router, prefix="/api/v1", dependencies=[Depends(current_user)]
         )

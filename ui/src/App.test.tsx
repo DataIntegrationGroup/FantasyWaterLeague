@@ -43,6 +43,12 @@ const MG030 = feature({
 })
 const RAIN = feature({ id: 3, name: 'Clayton', source: 'nws', site_type: 'rain_gauge', unit: 'in' })
 
+const SCORES = {
+  start: '2026-12-14T17:00:00-07:00',
+  end: '2026-12-19T17:00:00-07:00',
+  scores: [{ site_id: 1, points: 12.5 }],
+}
+
 function stubApi(sites: SiteFeature[], observations: Observation[] = []) {
   vi.stubGlobal(
     'fetch',
@@ -51,7 +57,9 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = []) {
         ? observations
         : url.endsWith('/sites')
           ? { type: 'FeatureCollection', features: sites }
-          : { status: 'ok' }
+          : url.endsWith('/scores')
+            ? SCORES
+            : { status: 'ok' }
       return { ok: true, json: async () => body }
     }),
   )
@@ -113,6 +121,21 @@ describe('App', () => {
     expect(screen.getByText('129.72 ft')).toBeInTheDocument()
     expect(await screen.findByRole('cell', { name: '129.72' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'Nov 6, 2026, 10:50 AM' })).toBeInTheDocument()
+  })
+
+  it('shows what a site scored in the current game', async () => {
+    stubApi([EMBUDO, MG030])
+    renderApp()
+    await screen.findByText(/EMBUDO/)
+    const search = screen.getByLabelText('Find a site')
+    fireEvent.change(search, { target: { value: 'embudo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'RIO GRANDE AT EMBUDO, NM' }))
+    expect(await screen.findByText('12.50 points')).toBeInTheDocument()
+    expect(screen.getByText(/Dec 14, 2026, 5:00 PM/)).toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: 'mg-0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'MG-030' }))
+    expect(await screen.findByText('No points')).toBeInTheDocument()
   })
 
   it('adds up the rain for a rain gauge', async () => {
