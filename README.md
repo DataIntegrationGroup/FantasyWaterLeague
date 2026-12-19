@@ -211,22 +211,14 @@ gcloud run jobs execute fwl-ingest --region us-west4 --project $TF_VAR_project_i
 
 Anyone can read the STAC API and the files, unless `public` is set to false.
 
-`dataservices` already has another pgSTAC catalog, in its `stac` database, and Postgres
-shares pgSTAC's roles between them. So before the first full apply, make the administrator
-login, then let it use those roles:
+The catalog is at https://fwl-stac-auejgdbofq-wn.a.run.app/collections. The state bucket is
+`waterdatainitiative-271000-fwl-tfstate`. Nothing runs on a schedule yet, so run `fwl-ingest`
+to refresh the data.
 
-```bash
-terraform -chdir=infra/main apply -target=google_sql_user.admin
-```
-
-```sql
--- As the login that installed the other catalog
-GRANT pgstac_admin, pgstac_read, pgstac_ingest TO fwl_admin WITH ADMIN OPTION;
-```
-
-Because the roles are shared, the game's login could also write to the other catalog, and
-Cloud SQL makes `fwl_admin` an administrator of the whole instance. Only the setup job uses
-`fwl_admin`.
+Two things reach past the `fwl` database. Cloud SQL makes `fwl_admin` an administrator of the
+whole instance, and only the setup job uses it. Postgres also shares pgSTAC's roles
+(`pgstac_admin`, `pgstac_ingest`, `pgstac_read`) with every database on the instance, so a
+second pgSTAC catalog there would need `fwl_admin` to grant them.
 
 ## UI components
 
