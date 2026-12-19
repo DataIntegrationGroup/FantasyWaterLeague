@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import get_engine
+from app.history import load_history
 from app.models import IngestionRun, RunKind, RunStatus, Site, SourceName
 from app.observability import init_sentry
 from app.sources import SOURCES
@@ -274,6 +275,8 @@ def main() -> int:
         started = time.monotonic()
         try:
             succeeded = run_pass(names, lookback, args.refresh_sites)
+            with Session(get_engine()) as session:
+                load_history(session)
         except Exception:
             # The database went away. The next pass tries again.
             if not args.every:

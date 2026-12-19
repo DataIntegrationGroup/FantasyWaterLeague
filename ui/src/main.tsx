@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from 'next-themes'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { BrowserRouter } from 'react-router'
 import App from './App'
 import { LoginGate } from './components/LoginGate'
 import { TooltipProvider } from './components/ui/tooltip'
@@ -18,7 +19,9 @@ createRoot(root).render(
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <LoginGate>
-            <App />
+            <BrowserRouter>
+              <App />
+            </BrowserRouter>
           </LoginGate>
         </TooltipProvider>
       </QueryClientProvider>

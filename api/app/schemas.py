@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models import RunKind, RunStatus, SiteType, SourceName
 
@@ -69,3 +69,48 @@ class GameScores(BaseModel):
     start: datetime
     end: datetime
     scores: list[SiteScore]
+
+
+class StartWeek(BaseModel):
+    week: date
+    turns: int
+
+
+class ReplayOptions(BaseModel):
+    starts: list[StartWeek]
+    lineup: dict[SiteType, int]
+    max_trades: int
+
+
+class ReplayStart(BaseModel):
+    first_week: date
+    site_ids: list[int] = Field(max_length=50)
+
+
+class Trade(BaseModel):
+    drop: int
+    add: int
+
+
+class ReplayPlay(BaseModel):
+    # The turn to play, so sending it twice doesn't play two.
+    turn: int
+    trades: list[Trade] = Field(default=[], max_length=50)
+
+
+class ReplayTurn(BaseModel):
+    turn: int
+    start: datetime
+    end: datetime
+    points: float
+    sites: list[SiteScore]
+
+
+class ReplayOut(BaseModel):
+    id: int
+    first_week: date
+    # The last turn played, out of `turns`.
+    turn: int
+    turns: int
+    points: float
+    history: list[ReplayTurn]

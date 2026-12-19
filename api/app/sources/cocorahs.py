@@ -63,10 +63,15 @@ class CocorahsSource:
     def fetch_readings(
         self, sites: Sequence[SiteRef], since: datetime
     ) -> Iterator[list[Reading]]:
+        yield from self.fetch_history(sites, since, datetime.now(UTC))
+
+    def fetch_history(
+        self, sites: Sequence[SiteRef], start: datetime, end: datetime
+    ) -> Iterator[list[Reading]]:
         site_ids = {site.source_id: site.id for site in sites}
-        start = since.astimezone(LOCAL).date()
         readings = []
-        for report in self._reports(start, datetime.now(LOCAL).date()):
+        first, last = (at.astimezone(LOCAL).date() for at in (start, end))
+        for report in self._reports(first, last):
             site_id = site_ids.get(report["st_num"])
             rain = report["totalpcpn"]
             # -1 is a trace: some rain, too little to measure. Other negatives mean

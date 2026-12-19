@@ -31,6 +31,7 @@ UNITS = {
 # Gauge faults show up as impossible bursts (15.77 in. in five minutes, December 2026).
 # More than this between two readings is not rain.
 MAX_RAIN_PER_READING = 3.0
+SERIES_PER_REQUEST = 15
 # A site whose newest reading is older than this is not reporting.
 STALE_AFTER = timedelta(days=30)
 # A gauge that is off for the season or for good, unlike a passing ICE or EQUIP flag.
@@ -105,29 +106,47 @@ class UsgsSource:
     def fetch_readings(
         self, sites: Sequence[SiteRef], since: datetime
     ) -> Iterator[list[Reading]]:
-        site_ids = {site.series_id: site.id for site in sites}
-        for site_type, code in PARAMETER_CODES.items():
-            params = {
-                "state_name": STATE,
-                "parameter_code": code,
-                "datetime": f"{since.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}/..",
-                "properties": "time_series_id,time,value,qualifier",
-                "skipGeometry": "true",
-                "limit": PAGE_SIZE,
-            }
-            for page in self._features("continuous", params):
-                yield [
-                    Reading(
-                        site_id=site_ids[reading["time_series_id"]],
-                        observed_at=datetime.fromisoformat(reading["time"]),
-                        value=float(reading["value"]),
-                        qualifier=",".join(reading["qualifier"] or []) or None,
-                    )
-                    for reading in (feature["properties"] for feature in page)
-                    if reading["time_series_id"] in site_ids
-                    and reading["value"] is not None
-                    and _is_plausible(site_type, reading)
-                ]
+        for code in PARAMETER_CODES.values():
+            where = {"state_name": STATE, "parameter_code": code}
+            yield from self._readings(sites, f"{_utc(since)}/..", where)
+
+    def fetch_history(
+        self, sites: Sequence[SiteRef], start: datetime, end: datetime
+    ) -> Iterator[list[Reading]]:
+        # For old readings, asking by series is many times faster than by state.
+        interval = f"{_utc(start)}/{_utc(end)}"
+        for chunk in batched(sites, SERIES_PER_REQUEST):
+            where = {"time_series_id": ",".join(site.series_id for site in chunk)}
+            yield from self._readings(chunk, interval, where)
+
+    def _readings(
+        self, sites: Sequence[SiteRef], interval: str, where: dict[str, str]
+    ) -> Iterator[list[Reading]]:
+        by_series = {site.series_id: site for site in sites}
+        params = {
+            **where,
+            "datetime": interval,
+            "properties": "time_series_id,time,value,qualifier",
+            "skipGeometry": "true",
+            "limit": PAGE_SIZE,
+        }
+        for page in self._features("continuous", params):
+            yield [
+                Reading(
+                    site_id=site.id,
+                    observed_at=datetime.fromisoformat(reading["time"]),
+                    value=float(reading["value"]),
+                    qualifier=",".join(reading["qualifier"] or []) or None,
+                )
+                for reading in (feature["properties"] for feature in page)
+                if (site := by_series.get(reading["time_series_id"]))
+                and reading["value"] is not None
+                and _is_plausible(site.site_type, reading)
+            ]
+
+
+def _utc(at: datetime) -> str:
+    return f"{at.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
 
 
 def _is_reporting(feature: dict, cutoff: datetime) -> bool:

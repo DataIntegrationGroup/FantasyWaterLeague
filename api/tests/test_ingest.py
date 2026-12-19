@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ingest import pull_observations, run_source, save_readings, sync_sites
@@ -63,13 +63,7 @@ class FakeSource:
 
 
 @pytest.fixture
-def source(session: Session) -> FakeSource:
-    # Start from nothing, even on a database that already holds real data. The
-    # session fixture rolls this back.
-    session.execute(delete(Observation))
-    session.execute(delete(Site))
-    session.execute(delete(IngestionRun))
-    session.commit()
+def source() -> FakeSource:
     return FakeSource([record("A", "Alpha"), record("B", "Beta")])
 
 

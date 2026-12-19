@@ -61,3 +61,11 @@ class Source(Protocol):
     def fetch_readings(
         self, sites: Sequence[SiteRef], since: datetime
     ) -> Iterator[list[Reading]]: ...
+
+
+class HistorySource(Source, Protocol):
+    """A source that can also answer for a window in the past."""
+
+    def fetch_history(
+        self, sites: Sequence[SiteRef], start: datetime, end: datetime
+    ) -> Iterator[list[Reading]]: ...

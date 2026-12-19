@@ -27,10 +27,13 @@ def summarize(*values: float) -> GameReadings:
         (STREAM, [0.07, 0.06, 0.52], 45),
         (STREAM, [-0.03, 0.17], 20),
         (STREAM, [0.0, 0.0], 0),
+        # Rio Grande del Rancho near Talpa, the same week: most likely a bad sensor.
+        (STREAM, [4.31, 17.22, 4.4], 100),
         (WELL, [50.0, 49.0, 49.5], 2),
         (WELL, [50.0, 51.0], 0),
         (RAIN, [0.0, 0.11, 0.2], 3.1),
         (RAIN, [0.0], 0),
+        (RAIN, [4.0, 8.0], 100),
     ],
 )
 def test_points(site_type, values, expected) -> None:

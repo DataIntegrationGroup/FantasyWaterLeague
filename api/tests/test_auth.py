@@ -120,6 +120,8 @@ def test_says_so_when_authentik_is_down(client, monkeypatch) -> None:
         "/api/v1/sites/1",
         "/api/v1/sites/1/observations",
         "/api/v1/scores",
+        "/api/v1/replays",
+        "/api/v1/replays/options",
         "/api/v1/ingestion/status",
     ],
 )

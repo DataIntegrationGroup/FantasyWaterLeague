@@ -95,8 +95,21 @@ A game runs from Monday 5 PM to Saturday 5 PM, Mountain Time.
 | Groundwater well | Percent the depth to water shrank, from the first reading to the shallowest |
 | Rain gauge | 10 per inch |
 
+No site earns more than 100 points a game, so one bad sensor can't decide it.
+
 The rules are in `api/app/scoring.py`. `GET /api/v1/scores` returns every site's points
 for the current game, and `?at=<time>` for an earlier one.
+
+## Replays
+
+A replay is a solo game over past weeks, at `/replay`. The player picks 6 streams, 3 wells
+and 3 rain gauges at a past Monday, and that week scores at once. Before each later week
+they may trade up to two sites. They only ever see points from weeks already played.
+
+The past weeks are in `api/app/data/history.csv`, one row per site and week, and the
+ingest worker copies them into the database. To add weeks, extend `WEEKS` in
+`api/app/history.py` and run `python -m app.history fetch`. A season takes a few hundred
+USGS requests, and USGS allows 1,000 an hour without a key.
 
 ## UI components
 
