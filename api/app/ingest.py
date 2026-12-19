@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db import get_engine
 from app.history import load_history
 from app.models import IngestionRun, RunKind, RunStatus, Site, SourceName
-from app.observability import init_sentry
+from app.observability import get_posthog, report
 from app.sources import SOURCES
 from app.sources.base import Reading, SiteRecord, SiteRef, Source, SourceError
 
@@ -102,10 +102,11 @@ def run_source(
         if refresh_sites or _sites_are_due(session, source):
             sync_sites(session, source)
         pull_observations(session, source, lookback)
-    except Exception:
-        # Logged with its traceback, recorded on the run, and sent to Sentry. The
+    except Exception as error:
+        # Logged with its traceback, recorded on the run, and sent to PostHog. The
         # other sources still get their turn.
         logger.exception("%s: ingestion failed", source.name)
+        report(error)
         return False
     return True
 
@@ -267,7 +268,7 @@ def main() -> int:
     )
     # httpx logs every request URL at INFO.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    init_sentry()
+    get_posthog()  # Starts watching for uncaught errors.
 
     names = args.source or list(SourceName)
     lookback = timedelta(days=args.days) if args.days else None
@@ -277,11 +278,12 @@ def main() -> int:
             succeeded = run_pass(names, lookback, args.refresh_sites)
             with Session(get_engine()) as session:
                 load_history(session)
-        except Exception:
+        except Exception as error:
             # The database went away. The next pass tries again.
             if not args.every:
                 raise
             logger.exception("ingestion pass failed")
+            report(error)
             succeeded = False
         if not args.every:
             return 0 if succeeded else 1

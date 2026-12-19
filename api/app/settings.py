@@ -11,7 +11,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://fwl:fwl@localhost:5432/fwl"
     # Only "local" allows login to be off, so it has to be asked for.
     environment: str = "production"
-    sentry_dsn: str | None = None
+    # Error tracking. Nothing is sent without a key.
+    posthog_key: str | None = None
+    posthog_host: str = "https://us.i.posthog.com"
     cors_origins: list[str] = ["http://localhost:5173"]
     # Login. The URL is the Authentik provider's issuer, .../application/o/<slug>/
     authentik_url: str = ""
