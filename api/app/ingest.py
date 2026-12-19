@@ -4,7 +4,8 @@
     python -m app.ingest --every 60           keep going, once an hour
     python -m app.ingest --source usgs --days 14    backfill one source
 
-The site catalog refreshes once a day; readings refresh on every pass.
+The site catalog refreshes once a day; readings refresh on every pass, and
+forecasts every three hours.
 """
 
 import argparse
@@ -19,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import get_engine
-from app.history import load_history
+from app.history import load_history, refresh_forecasts
 from app.models import IngestionRun, RunKind, RunStatus, Site, SourceName
 from app.observability import get_posthog, report
 from app.sources import SOURCES
@@ -28,6 +29,7 @@ from app.sources.base import Reading, SiteRecord, SiteRef, Source, SourceError
 logger = logging.getLogger(__name__)
 
 SITE_REFRESH = timedelta(days=1)
+FORECAST_SECONDS = 3 * 60 * 60
 
 UPSERT_OBSERVATIONS = text("""
     INSERT INTO observation (site_id, observed_at, value, qualifier)
@@ -272,12 +274,16 @@ def main() -> int:
 
     names = args.source or list(SourceName)
     lookback = timedelta(days=args.days) if args.days else None
+    forecast_at: float | None = None
     while True:
         started = time.monotonic()
         try:
             succeeded = run_pass(names, lookback, args.refresh_sites)
             with Session(get_engine()) as session:
                 load_history(session)
+                if forecast_at is None or started - forecast_at >= FORECAST_SECONDS:
+                    refresh_forecasts(session)
+                    forecast_at = started
         except Exception as error:
             # The database went away. The next pass tries again.
             if not args.every:

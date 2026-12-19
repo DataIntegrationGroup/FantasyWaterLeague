@@ -115,13 +115,34 @@ for the current game, and `?at=<time>` for an earlier one.
 ## Replays
 
 A replay is a solo game over past weeks, at `/replay`. The player picks 6 streams, 3 wells
-and 3 rain gauges at a past Monday, and that week scores at once. Before each later week
-they may trade up to two sites. They only ever see points from weeks already played.
+and 3 rain gauges at a past Monday, then watches that week play back in three-hour steps.
+Before each later week they may trade up to two sites.
 
-The past weeks are in `api/app/data/history.csv`, one row per site and week, and the
-ingest worker copies them into the database. To add weeks, extend `WEEKS` in
-`api/app/history.py` and run `python -m app.history fetch`. A season takes a few hundred
-USGS requests, and USGS allows 1,000 an hour without a key.
+To choose, they see each site's points in up to eight earlier weeks, its usual (median)
+week, and the forecast issued before the game. They never see a week that hasn't been
+played.
+
+Each week also offers six bets: will a site earn more or fewer points than its line? A
+player may take three. A right call earns 10 points and a wrong one costs nothing. The
+rules are in `api/app/replays.py`.
+
+The past weeks are in `api/app/data/`: `history.csv` for what was measured and
+`forecasts.csv` for what was forecast, one row per site and week. The ingest worker copies
+them into the database. To add weeks, extend `WEEKS` in `api/app/history.py` and run
+`python -m app.history fetch`. A season takes a few hundred USGS requests, and USGS allows
+1,000 an hour without a key. The command skips what it already has, so it can be rerun.
+
+## Forecasts
+
+| Site | Live | Past weeks |
+| --- | --- | --- |
+| Streams (about 15 have one) | NWS National Water Prediction Service | Iowa Environmental Mesonet archive |
+| Rain gauges | NOAA GFS through Open-Meteo | Open-Meteo previous runs |
+| Wells | None | None |
+
+None needs a key. Open-Meteo data is CC BY 4.0, so the pages credit it. The ingest worker
+refreshes the live forecasts every three hours. `api/app/data/river_forecast_points.csv`
+matches NWS forecast points to USGS gauges.
 
 ## UI components
 

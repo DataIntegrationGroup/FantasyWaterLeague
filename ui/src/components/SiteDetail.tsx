@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { getObservations, getScores, type Site } from '@/api/client'
+import {
+  getObservations,
+  getOutlook,
+  type LiveOutlook,
+  type Site,
+  type SiteType,
+} from '@/api/client'
+import { Hydrograph, HydrographLegend } from '@/components/Hydrograph'
+import { SiteOutlook } from '@/components/SiteOutlook'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -23,8 +31,11 @@ export function SiteDetail({ site }: { site: Site }) {
     queryKey: ['observations', site.id],
     queryFn: () => getObservations(site.id, new Date(Date.now() - type.historyDays * DAY_MS)),
   })
-  const game = useQuery({ queryKey: ['scores'], queryFn: getScores, refetchInterval: 10 * 60_000 })
-  const score = game.data?.scores.find((other) => other.site_id === site.id)
+  const outlook = useQuery({
+    queryKey: ['outlook', site.id],
+    queryFn: () => getOutlook(site.id),
+    refetchInterval: 10 * 60_000,
+  })
   const readings = observations.data ?? []
   const rainTotal = readings.reduce((sum, reading) => sum + reading.value, 0)
   const isRain = site.site_type === 'rain_gauge'
@@ -60,16 +71,13 @@ export function SiteDetail({ site }: { site: Site }) {
         )
       )}
 
-      {game.data && (
-        <div>
-          <p className="font-heading text-3xl font-semibold tabular-nums">
-            {score ? `${score.points.toFixed(2)} points` : 'No points'}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {score ? 'In' : 'No readings in'} the game that started {formatTime(game.data.start)}
-          </p>
-        </div>
+      {outlook.isPending && <Skeleton aria-label="Loading the game" className="h-64" />}
+      {outlook.isError && (
+        <Alert variant="destructive">
+          <AlertDescription>Could not load this site's game.</AlertDescription>
+        </Alert>
       )}
+      {outlook.isSuccess && <GameSoFar type={site.site_type} outlook={outlook.data} />}
 
       {observations.isPending && <Skeleton aria-label="Loading readings" className="h-64" />}
       {observations.isError && (
@@ -101,5 +109,44 @@ export function SiteDetail({ site }: { site: Site }) {
         </Table>
       )}
     </div>
+  )
+}
+
+/** How the site is doing in the live game, and what to expect from it. */
+function GameSoFar({ type, outlook }: { type: SiteType; outlook: LiveOutlook }) {
+  const { game } = outlook
+  const played = game.slots.some((value) => value !== null)
+  // Between games the forecast is for the next one, so it gets a chart of its own.
+  const sameGame = outlook.forecast_start === game.start
+
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <div>
+          <p className="font-heading text-3xl font-semibold tabular-nums">
+            {played ? `${(game.points.at(-1) ?? 0).toFixed(2)} points` : 'No points'}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {played ? 'In' : 'No readings in'} the game that started {formatTime(game.start)}
+          </p>
+        </div>
+        {(played || (sameGame && outlook.forecast)) && (
+          <>
+            <Hydrograph
+              type={type}
+              start={game.start}
+              measured={game.slots}
+              forecast={sameGame ? outlook.forecast?.slots : null}
+            />
+            <HydrographLegend />
+          </>
+        )}
+      </div>
+      <SiteOutlook
+        type={type}
+        outlook={outlook}
+        forecastStart={sameGame ? undefined : outlook.forecast_start}
+      />
+    </>
   )
 }

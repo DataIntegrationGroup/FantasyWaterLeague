@@ -1,4 +1,4 @@
-import type { Site, SiteType, SourceName } from './api/client'
+import type { Site, SiteType, SourceName, Swing } from './api/client'
 
 type SiteTypeInfo = {
   label: string
@@ -66,4 +66,31 @@ export function formatDay(iso: string): string {
 /** A calendar date like 2026-07-06, which has no time zone to convert. */
 export function formatWeek(date: string): string {
   return new Date(date).toLocaleDateString('en-US', { timeZone: 'UTC', dateStyle: 'medium' })
+}
+
+export function formatHour(at: Date): string {
+  return at.toLocaleString('en-US', {
+    timeZone: 'America/Denver',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+  })
+}
+
+/** "Rises 0.12 ft" or "0.30 in of rain" */
+export function describeSwing(type: SiteType, { change }: Swing): string {
+  return type === 'rain_gauge' ? `${change.toFixed(2)} in of rain` : `Rises ${change.toFixed(2)} ft`
+}
+
+/** When the game in a past week started: Monday 5 PM. Past weeks are all in summer time. */
+export function gameStart(week: string): string {
+  return `${week}T17:00:00-06:00`
+}
+
+/** The Monday some weeks after another. */
+export function addWeeks(monday: string, weeks: number): string {
+  const date = new Date(monday)
+  date.setUTCDate(date.getUTCDate() + 7 * weeks)
+  return date.toISOString().slice(0, 10)
 }

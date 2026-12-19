@@ -4,8 +4,11 @@ Streams and wells earn a point for each percent they rose above where they start
 game, at their highest. Rain gauges earn 10 points an inch. No site earns more than 100.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from math import ceil
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from app.models import SiteType
@@ -13,6 +16,9 @@ from app.models import SiteType
 MOUNTAIN = ZoneInfo("America/Denver")
 GAME_START = time(17)
 GAME_DAYS = 5
+# A game is followed in three-hour steps.
+SLOT = timedelta(hours=3)
+SLOTS = GAME_DAYS * 24 // 3
 
 POINTS_PER_INCH = 10
 # Keeps one bad sensor from deciding a game.
@@ -55,18 +61,86 @@ class GameReadings:
     total: float
 
 
+class TimedValue(Protocol):
+    observed_at: datetime
+    value: float
+
+
+@dataclass(frozen=True)
+class Summary:
+    """One site over one game."""
+
+    readings: GameReadings
+    # Three-hour steps: the highest water in each, or the rain that fell. None where
+    # the site was quiet.
+    slots: list[float | None]
+
+
+def summarize(
+    site_type: SiteType, readings: Iterable[TimedValue], window: GameWindow
+) -> Summary | None:
+    """Boil a site's readings down to one game. None if it had none then."""
+    values = {
+        reading.observed_at: reading.value
+        for reading in readings
+        if window.start < reading.observed_at <= window.end
+    }
+    if not values:
+        return None
+    slots: list[list[float]] = [[] for _ in range(SLOTS)]
+    for at, value in values.items():
+        # A slot includes its end.
+        slots[ceil((at - window.start) / SLOT) - 1].append(value)
+    keep = {
+        SiteType.RAIN_GAUGE: sum,
+        SiteType.STREAM_GAUGE: max,
+        SiteType.GROUNDWATER_WELL: min,
+    }[site_type]
+    return Summary(
+        GameReadings(
+            first=values[min(values)],
+            lowest=min(values.values()),
+            highest=max(values.values()),
+            total=sum(values.values()),
+        ),
+        [keep(slot) if slot else None for slot in slots],
+    )
+
+
+def running_points(
+    site_type: SiteType, first: float, slots: Iterable[float | None]
+) -> list[float]:
+    """Points at the end of each slot. The last one is the score for the game."""
+    so_far: list[float] = []
+    earned = []
+    for value in slots:
+        if value is not None:
+            so_far.append(value)
+        if not so_far:
+            earned.append(0.0)
+            continue
+        readings = GameReadings(first, min(so_far), max(so_far), sum(so_far))
+        earned.append(round(points(site_type, readings), 2))
+    return earned
+
+
 def points(site_type: SiteType, readings: GameReadings) -> float:
     """Points for one site. Never negative: a falling site earns nothing."""
-    match site_type:
-        case SiteType.RAIN_GAUGE:
-            earned = readings.total * POINTS_PER_INCH
-        case SiteType.STREAM_GAUGE:
-            earned = _percent(readings.highest - readings.first, readings.first)
-        case SiteType.GROUNDWATER_WELL:
-            # Wells report depth to water, so the water is highest at the least depth.
-            earned = _percent(readings.first - readings.lowest, readings.first)
+    swing = change(site_type, readings)
+    if site_type == SiteType.RAIN_GAUGE:
+        earned = swing * POINTS_PER_INCH
+    else:
+        earned = 100 * swing / max(readings.first, MIN_BASE_FT)
     return min(earned, MAX_POINTS)
 
 
-def _percent(rise: float, base: float) -> float:
-    return 100 * rise / max(base, MIN_BASE_FT)
+def change(site_type: SiteType, readings: GameReadings) -> float:
+    """What points are paid for: feet the water rose, or inches of rain."""
+    match site_type:
+        case SiteType.RAIN_GAUGE:
+            return readings.total
+        case SiteType.STREAM_GAUGE:
+            return readings.highest - readings.first
+        case SiteType.GROUNDWATER_WELL:
+            # Wells report depth to water, so the water is highest at the least depth.
+            return readings.first - readings.lowest

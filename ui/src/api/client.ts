@@ -29,12 +29,48 @@ export type Observation = { observed_at: string; value: number; qualifier: strin
 
 export type SiteScore = { site_id: number; points: number }
 
-export type GameScores = { start: string; end: string; scores: SiteScore[] }
+/** How far a site moved in a game: feet the water rose, or inches of rain. */
+export type Swing = { points: number; change: number }
+
+/** A game in three-hour steps. Null where nothing was measured. */
+export type Slots = (number | null)[]
+
+export type Outlook = {
+  site_id: number
+  weeks: (Swing & { week: string })[]
+  usual: Swing | null
+  forecast: (Swing & { first: number; slots: Slots }) | null
+}
+
+export type LiveOutlook = Outlook & {
+  forecast_start: string
+  game: { start: string; end: string; first: number | null; slots: Slots; points: number[] }
+}
+
+export type BetOffer = { site_id: number; line: number }
+
+export type ReplayPool = { sites: Outlook[]; bets: BetOffer[] }
+
+export type Bet = { site_id: number; over: boolean }
+
+export type SettledBet = Bet & { line: number; points: number; won: boolean }
+
+export type SiteRun = {
+  site_id: number
+  first: number | null
+  slots: Slots
+  points: number[]
+  forecast: Slots | null
+}
+
+export type ReplayRun = { start: string; end: string; sites: SiteRun[] }
 
 export type ReplayOptions = {
   starts: { week: string; turns: number }[]
   lineup: Record<SiteType, number>
   max_trades: number
+  max_bets: number
+  bet_points: number
 }
 
 export type ReplayTurn = {
@@ -43,6 +79,7 @@ export type ReplayTurn = {
   end: string
   points: number
   sites: SiteScore[]
+  bets: SettledBet[]
 }
 
 export type Replay = {
@@ -97,7 +134,7 @@ export const getSites = () => get<SiteCollection>('/sites')
 
 // Old games can hold sites that have since stopped reporting.
 export const getAllSites = () => get<SiteCollection>('/sites?include_inactive=true')
-export const getScores = () => get<GameScores>('/scores')
+export const getOutlook = (siteId: number) => get<LiveOutlook>(`/sites/${siteId}/outlook`)
 
 export function getObservations(siteId: number, start: Date): Promise<Observation[]> {
   const query = new URLSearchParams({ start: start.toISOString(), limit: '10000' })
@@ -105,13 +142,15 @@ export function getObservations(siteId: number, start: Date): Promise<Observatio
 }
 
 export const getReplayOptions = () => get<ReplayOptions>('/replays/options')
-export const getStartingPool = (week: string) => get<SiteScore[]>(`/replays/pool?start=${week}`)
+export const getStartingPool = (week: string) => get<ReplayPool>(`/replays/pool?start=${week}`)
 export const getReplays = () => get<Replay[]>('/replays')
 export const getReplay = (id: number) => get<Replay>(`/replays/${id}`)
-export const getReplayPool = (id: number) => get<SiteScore[]>(`/replays/${id}/pool`)
+export const getReplayPool = (id: number) => get<ReplayPool>(`/replays/${id}/pool`)
+export const getReplayRun = (id: number, turn: number) =>
+  get<ReplayRun>(`/replays/${id}/turns/${turn}`)
 
-export const startReplay = (firstWeek: string, siteIds: number[]) =>
-  request<Replay>('/replays', { first_week: firstWeek, site_ids: siteIds })
+export const startReplay = (firstWeek: string, siteIds: number[], bets: Bet[]) =>
+  request<Replay>('/replays', { first_week: firstWeek, site_ids: siteIds, bets })
 
-export const playTurn = (id: number, turn: number, trades: Trade[]) =>
-  request<Replay>(`/replays/${id}/turns`, { turn, trades })
+export const playTurn = (id: number, turn: number, trades: Trade[], bets: Bet[]) =>
+  request<Replay>(`/replays/${id}/turns`, { turn, trades, bets })

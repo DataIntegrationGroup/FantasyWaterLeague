@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,12 +9,17 @@ from app import replays
 from app.auth import User, current_user
 from app.db import get_session
 from app.models import Replay, ReplayPick
+from app.outlook import week_runs
 from app.schemas import (
+    BetOffer,
     ReplayOptions,
     ReplayOut,
     ReplayPlay,
+    ReplayPool,
+    ReplayRun,
     ReplayStart,
     ReplayTurn,
+    SettledBet,
     SiteScore,
     StartWeek,
 )
@@ -36,17 +41,17 @@ def replay_options(session: SessionDep) -> ReplayOptions:
         ],
         lineup=replays.LINEUP,
         max_trades=replays.MAX_TRADES,
+        max_bets=replays.MAX_BETS,
+        bet_points=replays.BET_POINTS,
     )
 
 
 @router.get("/pool")
-def starting_pool(
-    session: SessionDep, start: Annotated[date, Query()]
-) -> list[SiteScore]:
-    """Sites to pick from, with their points the week before the replay starts."""
+def starting_pool(session: SessionDep, start: Annotated[date, Query()]) -> ReplayPool:
+    """Sites to pick from and bets to make for a replay's first week."""
     if start not in replays.start_weeks(session):
         raise HTTPException(404, "A replay can't start that week")
-    return _scores(replays.week_points(session, start - timedelta(weeks=1)))
+    return _pool(session, start)
 
 
 @router.get("")
@@ -61,8 +66,9 @@ def list_replays(session: SessionDep, user: UserDep) -> list[ReplayOut]:
 @router.post("", status_code=201)
 def start_replay(body: ReplayStart, session: SessionDep, user: UserDep) -> ReplayOut:
     """Pick a lineup and play the first week with it."""
+    bets = [(bet.site_id, bet.over) for bet in body.bets]
     try:
-        replay = replays.start(session, user.sub, body.first_week, body.site_ids)
+        replay = replays.start(session, user.sub, body.first_week, body.site_ids, bets)
     except replays.RuleError as error:
         raise HTTPException(422, str(error)) from error
     session.commit()
@@ -75,21 +81,41 @@ def get_replay(replay_id: int, session: SessionDep, user: UserDep) -> ReplayOut:
 
 
 @router.get("/{replay_id}/pool")
-def replay_pool(replay_id: int, session: SessionDep, user: UserDep) -> list[SiteScore]:
-    """Sites to trade for, with their points in the week just played."""
+def replay_pool(replay_id: int, session: SessionDep, user: UserDep) -> ReplayPool:
+    """Sites to trade for and bets to make for the replay's next week."""
     replay = _own(session, replay_id, user)
-    return _scores(replays.week_points(session, replays.week_of(replay, replay.turn)))
+    if replay.turn >= replay.turns:
+        raise HTTPException(404, "This replay is finished")
+    return _pool(session, replays.week_of(replay, replay.turn + 1))
+
+
+@router.get("/{replay_id}/turns/{turn}")
+def watch_turn(
+    replay_id: int, turn: int, session: SessionDep, user: UserDep
+) -> ReplayRun:
+    """A turn already played, step by step."""
+    replay = _own(session, replay_id, user)
+    if not 1 <= turn <= replay.turn:
+        raise HTTPException(404, "That turn hasn't been played")
+    week = replays.week_of(replay, turn)
+    site_ids = replays.lineup(session, replay, turn)
+    site_ids |= {bet.site_id for bet in replays.bets_for(session, replay).get(turn, [])}
+    window = game_starting(week)
+    return ReplayRun(
+        start=window.start, end=window.end, sites=week_runs(session, week, site_ids)
+    )
 
 
 @router.post("/{replay_id}/turns")
 def play_turn(
     replay_id: int, body: ReplayPlay, session: SessionDep, user: UserDep
 ) -> ReplayOut:
-    """Trade up to two sites, or none, and play the next week."""
+    """Make any trades and bets, and play the next week."""
     replay = _own(session, replay_id, user, lock=True)
     trades = [(trade.drop, trade.add) for trade in body.trades]
+    bets = [(bet.site_id, bet.over) for bet in body.bets]
     try:
-        replays.play(session, replay, body.turn, trades)
+        replays.play(session, replay, body.turn, trades, bets)
     except replays.RuleError as error:
         raise HTTPException(422, str(error)) from error
     session.commit()
@@ -104,6 +130,15 @@ def _own(session: Session, replay_id: int, user: User, lock: bool = False) -> Re
     return replay
 
 
+def _pool(session: Session, week: date) -> ReplayPool:
+    choices = replays.pool(session, week)
+    offers = replays.bet_offers(session, week, choices)
+    return ReplayPool(
+        sites=list(choices.values()),
+        bets=[BetOffer(site_id=site, line=line) for site, line in offers.items()],
+    )
+
+
 def _scores(points: dict[int, float]) -> list[SiteScore]:
     return [SiteScore(site_id=site, points=value) for site, value in points.items()]
 
@@ -116,19 +151,36 @@ def _describe(session: Session, replay: Replay) -> ReplayOut:
         .order_by(ReplayPick.turn, ReplayPick.site_id)
     ):
         picks.setdefault(turn, []).append(site_id)
+    all_bets = replays.bets_for(session, replay)
     turns = []
     for turn, site_ids in picks.items():
         week = replays.week_of(replay, turn)
-        points = replays.week_points(session, week, site_ids)
+        made = all_bets.get(turn, [])
+        earned = replays.week_points(
+            session, week, [*site_ids, *(bet.site_id for bet in made)]
+        )
+        points = {site: earned.get(site, 0.0) for site in site_ids}
+        bets = [
+            SettledBet(
+                site_id=bet.site_id,
+                over=bet.over,
+                line=bet.line,
+                points=(result := earned.get(bet.site_id, 0.0)),
+                won=(result > bet.line) == bet.over,
+            )
+            for bet in made
+        ]
+        bonus = replays.BET_POINTS * sum(bet.won for bet in bets)
         window = game_starting(week)
         turns.append(
             ReplayTurn(
                 turn=turn,
                 start=window.start,
                 end=window.end,
-                points=round(sum(points.values()), 2),
+                points=round(sum(points.values()) + bonus, 2),
                 # No readings that week means no points.
-                sites=_scores({site: points.get(site, 0.0) for site in site_ids}),
+                sites=_scores(points),
+                bets=bets,
             )
         )
     return ReplayOut(

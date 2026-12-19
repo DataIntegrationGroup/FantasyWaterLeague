@@ -80,11 +80,74 @@ class ReplayOptions(BaseModel):
     starts: list[StartWeek]
     lineup: dict[SiteType, int]
     max_trades: int
+    max_bets: int
+    bet_points: int
+
+
+class Swing(BaseModel):
+    """How far a site moved in a game: feet the water rose, or inches of rain."""
+
+    points: float
+    change: float
+
+
+class WeekSwing(Swing):
+    week: date
+
+
+class Forecast(Swing):
+    first: float
+    slots: list[float | None]
+
+
+class Outlook(BaseModel):
+    """What a player can go on before a game."""
+
+    site_id: int
+    # Oldest first.
+    weeks: list[WeekSwing]
+    # The middle week of those.
+    usual: Swing | None
+    forecast: Forecast | None
+
+
+class LiveGame(BaseModel):
+    start: datetime
+    end: datetime
+    first: float | None
+    # Three-hour steps, with the points earned by the end of each.
+    slots: list[float | None]
+    points: list[float]
+
+
+class LiveOutlook(Outlook):
+    # When the game the forecast is for starts: this one or, after it ends, the next.
+    forecast_start: datetime
+    game: LiveGame
+
+
+class BetOffer(BaseModel):
+    site_id: int
+    # In points.
+    line: float
+
+
+class ReplayPool(BaseModel):
+    """What there is to choose from before a turn."""
+
+    sites: list[Outlook]
+    bets: list[BetOffer]
+
+
+class Bet(BaseModel):
+    site_id: int
+    over: bool
 
 
 class ReplayStart(BaseModel):
     first_week: date
     site_ids: list[int] = Field(max_length=50)
+    bets: list[Bet] = Field(default=[], max_length=50)
 
 
 class Trade(BaseModel):
@@ -96,14 +159,24 @@ class ReplayPlay(BaseModel):
     # The turn to play, so sending it twice doesn't play two.
     turn: int
     trades: list[Trade] = Field(default=[], max_length=50)
+    bets: list[Bet] = Field(default=[], max_length=50)
+
+
+class SettledBet(Bet):
+    line: float
+    # What the site earned.
+    points: float
+    won: bool
 
 
 class ReplayTurn(BaseModel):
     turn: int
     start: datetime
     end: datetime
+    # Won bets included.
     points: float
     sites: list[SiteScore]
+    bets: list[SettledBet]
 
 
 class ReplayOut(BaseModel):
@@ -114,3 +187,22 @@ class ReplayOut(BaseModel):
     turns: int
     points: float
     history: list[ReplayTurn]
+
+
+class SiteRun(BaseModel):
+    """How a site's game went, step by step."""
+
+    site_id: int
+    first: float | None
+    slots: list[float | None]
+    # Earned by the end of each step.
+    points: list[float]
+    forecast: list[float | None] | None
+
+
+class ReplayRun(BaseModel):
+    """One turn to watch: the lineup, and the sites bet on."""
+
+    start: datetime
+    end: datetime
+    sites: list[SiteRun]

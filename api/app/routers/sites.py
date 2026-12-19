@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import Observation, Site, SiteType, SourceName
+from app.outlook import live_outlook
 from app.schemas import (
+    LiveOutlook,
     ObservationOut,
     Point,
     SiteCollection,
@@ -83,6 +85,15 @@ def get_site(site_id: int, session: SessionDep) -> SiteFeature:
     if row is None:
         raise HTTPException(status_code=404, detail="Site not found")
     return _feature(row)
+
+
+@router.get("/{site_id}/outlook")
+def get_outlook(site_id: int, session: SessionDep) -> LiveOutlook:
+    """Recent weeks, the forecast, and how the site is doing in the current game."""
+    site = session.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="Site not found")
+    return live_outlook(session, site, datetime.now(UTC))
 
 
 @router.get("/{site_id}/observations")

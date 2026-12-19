@@ -26,7 +26,18 @@ def make_client(headers: dict[str, str] | None = None) -> httpx.Client:
 def get_json(
     client: httpx.Client, url: str, params: dict[str, Any] | None = None
 ) -> Any:
-    """GET a JSON document, retrying timeouts, rate limits and server errors."""
+    text = get_text(client, url, params)
+    try:
+        # Station names can hold raw control characters.
+        return json.loads(text, strict=False)
+    except ValueError as error:
+        raise SourceError(f"{url} did not return JSON") from error
+
+
+def get_text(
+    client: httpx.Client, url: str, params: dict[str, Any] | None = None
+) -> str:
+    """GET a document, retrying timeouts, rate limits and server errors."""
     for attempt in range(1, ATTEMPTS + 1):
         wait = 2.0**attempt
         try:
@@ -35,11 +46,7 @@ def get_json(
             problem = f"{type(error).__name__}: {error}"
         else:
             if response.is_success:
-                try:
-                    # Station names can hold raw control characters.
-                    return json.loads(response.text, strict=False)
-                except ValueError as error:
-                    raise SourceError(f"{response.url} did not return JSON") from error
+                return response.text
             problem = f"HTTP {response.status_code}"
             if response.status_code not in RETRY_STATUSES:
                 raise SourceError(f"{response.url}: {problem}")

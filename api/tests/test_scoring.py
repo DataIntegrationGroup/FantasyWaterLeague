@@ -5,7 +5,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.models import Observation, Site, SiteType, SourceName
-from app.scoring import MOUNTAIN, GameReadings, game_window, points
+from app.scoring import (
+    MOUNTAIN,
+    SLOTS,
+    GameReadings,
+    game_window,
+    points,
+    running_points,
+)
+from app.scoring import summarize as summarize_game
+from app.sources.base import Reading
 
 STREAM, WELL, RAIN = (
     SiteType.STREAM_GAUGE,
@@ -104,3 +113,61 @@ def test_api_scores_only_readings_from_the_game(
         {"site_id": stream, "points": 25.0},
         {"site_id": rain, "points": 3.0},
     ]
+
+
+def test_a_game_in_steps_adds_up_to_its_points() -> None:
+    window = game_window(datetime(2026, 7, 8, tzinfo=UTC))
+    hour = timedelta(hours=1)
+    readings = [
+        Reading(1, window.start + 4 * hour, 6.0),
+        Reading(1, window.start + hour, 5.0),
+        # The end of a step belongs to it.
+        Reading(1, window.start + 3 * hour, 4.0),
+        Reading(1, window.end, 5.5),
+        # Outside the game.
+        Reading(1, window.start, 9.0),
+        Reading(1, window.end + hour, 9.0),
+    ]
+    quiet = [None] * (SLOTS - 3)
+    stream = summarize_game(STREAM, readings, window)
+    assert stream.readings == GameReadings(5.0, 4.0, 6.0, 20.5)
+    assert stream.slots == [5.0, 6.0, *quiet, 5.5]
+    assert summarize_game(WELL, readings, window).slots == [4.0, 6.0, *quiet, 5.5]
+    assert summarize_game(RAIN, readings, window).slots == [9.0, 6.0, *quiet, 5.5]
+    assert summarize_game(RAIN, readings[-2:], window) is None
+
+    earned = running_points(STREAM, 5.0, stream.slots)
+    assert earned == [0.0, *[20.0] * (SLOTS - 1)]
+    assert earned[-1] == points(STREAM, stream.readings)
+
+
+@pytest.mark.db
+def test_the_outlook_compares_weeks_and_follows_the_game(
+    session: Session, client: TestClient
+) -> None:
+    site = Site(
+        source=SourceName.USGS,
+        source_id="test-outlook",
+        site_type=STREAM,
+        name="Test",
+        geom="SRID=4326;POINT(-106 36)",
+        unit="ft",
+        url="https://example.org",
+    )
+    session.add(site)
+    session.flush()
+    window = game_window(datetime.now(UTC))
+    for weeks_ago, rise in ((0, 0.5), (1, 1.0), (2, 3.0), (3, 2.0)):
+        start = window.start - timedelta(weeks=weeks_ago)
+        for hours, value in ((1, 10.0), (2, 10.0 + rise)):
+            at = start + timedelta(hours=hours)
+            session.add(Observation(site_id=site.id, observed_at=at, value=value))
+    session.commit()
+
+    outlook = client.get(f"/api/v1/sites/{site.id}/outlook").json()
+
+    assert [week["points"] for week in outlook["weeks"]] == [20.0, 30.0, 10.0]
+    assert outlook["usual"] == {"points": 20.0, "change": 2.0}
+    assert outlook["forecast"] is None
+    assert outlook["game"]["slots"][0] == 10.5
+    assert outlook["game"]["points"][-1] == 5.0

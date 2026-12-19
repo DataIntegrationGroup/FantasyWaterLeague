@@ -8,7 +8,8 @@ import {
   type SiteType,
   startReplay,
 } from '@/api/client'
-import { PickTable, type PoolSite, rankPool } from '@/components/replay/PickTable'
+import { BetPicker, type Bets } from '@/components/replay/BetPicker'
+import { joinPool, PickTable, type PoolSite } from '@/components/replay/PickTable'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -24,20 +25,26 @@ export function NewReplay({ options, sites }: Props) {
   const queryClient = useQueryClient()
   const [week, setWeek] = useState(options.starts[0].week)
   const [picked, setPicked] = useState<Set<number>>(new Set())
-  const scores = useQuery({
+  const [bets, setBets] = useState<Bets>(new Map())
+  const choices = useQuery({
     queryKey: ['replay-pool', week],
     queryFn: () => getStartingPool(week),
   })
   const start = useMutation({
-    mutationFn: () => startReplay(week, [...picked]),
+    mutationFn: () =>
+      startReplay(
+        week,
+        [...picked],
+        [...bets].map(([site_id, over]) => ({ site_id, over })),
+      ),
     onSuccess: (replay) => {
       queryClient.setQueryData(['replay', replay.id], replay)
       queryClient.invalidateQueries({ queryKey: ['replays'] })
-      navigate(`/replay/${replay.id}`)
+      navigate(`/replay/${replay.id}`, { state: { watch: true } })
     },
   })
 
-  const pool = rankPool(scores.data ?? [], sites)
+  const pool = joinPool(choices.data?.sites ?? [], sites)
   const ofType = (type: SiteType) => pool.filter(({ site }) => site.site_type === type)
   const countOf = (type: SiteType) => ofType(type).filter(({ site }) => picked.has(site.id)).length
   const size = ALL_TYPES.reduce((sum, type) => sum + options.lineup[type], 0)
@@ -69,6 +76,7 @@ export function NewReplay({ options, sites }: Props) {
           onChange={(event) => {
             setWeek(event.target.value)
             setPicked(new Set())
+            setBets(new Map())
           }}
         >
           {options.starts.map((option) => (
@@ -80,13 +88,13 @@ export function NewReplay({ options, sites }: Props) {
         </NativeSelect>
       </Field>
 
-      {scores.isPending && <Skeleton aria-label="Loading sites" className="h-64" />}
-      {scores.isError && (
+      {choices.isPending && <Skeleton aria-label="Loading sites" className="h-64" />}
+      {choices.isError && (
         <Alert variant="destructive">
           <AlertDescription>Could not load the sites.</AlertDescription>
         </Alert>
       )}
-      {scores.isSuccess && (
+      {choices.isSuccess && (
         <Tabs defaultValue={ALL_TYPES[0]}>
           <TabsList className="w-full">
             {ALL_TYPES.map((type) => (
@@ -94,17 +102,32 @@ export function NewReplay({ options, sites }: Props) {
                 {SITE_TYPES[type].shortLabel} {countOf(type)}/{options.lineup[type]}
               </TabsTrigger>
             ))}
+            <TabsTrigger value="bets">
+              Bets {bets.size}/{options.max_bets}
+            </TabsTrigger>
           </TabsList>
           {ALL_TYPES.map((type) => (
             <TabsContent key={type} value={type}>
               <PickTable
                 pool={ofType(type)}
+                week={week}
                 picked={picked}
                 full={countOf(type) >= options.lineup[type]}
                 onToggle={toggle}
               />
             </TabsContent>
           ))}
+          <TabsContent value="bets">
+            <BetPicker
+              offers={choices.data.bets}
+              pool={pool}
+              week={week}
+              bets={bets}
+              maxBets={options.max_bets}
+              betPoints={options.bet_points}
+              onChange={setBets}
+            />
+          </TabsContent>
         </Tabs>
       )}
 
@@ -115,12 +138,12 @@ export function NewReplay({ options, sites }: Props) {
       )}
       <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-background py-3">
         <p className="mr-auto text-sm text-muted-foreground">
-          {picked.size} of {size} picked
+          {picked.size} of {size} picked, {bets.size} of {options.max_bets} bets
         </p>
         <Button
           variant="outline"
           onClick={fillAtRandom}
-          disabled={!scores.isSuccess || picked.size === size}
+          disabled={!choices.isSuccess || picked.size === size}
         >
           Fill at random
         </Button>

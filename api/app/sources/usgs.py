@@ -31,7 +31,8 @@ UNITS = {
 # Gauge faults show up as impossible bursts (15.77 in. in five minutes, December 2026).
 # More than this between two readings is not rain.
 MAX_RAIN_PER_READING = 3.0
-SERIES_PER_REQUEST = 15
+# 13 sites reporting every five minutes for a game just fit on one page.
+SERIES_PER_REQUEST = 13
 # A site whose newest reading is older than this is not reporting.
 STALE_AFTER = timedelta(days=30)
 # A gauge that is off for the season or for good, unlike a passing ICE or EQUIP flag.

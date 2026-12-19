@@ -28,8 +28,33 @@ const OPTIONS = {
   starts: [{ week: '2026-07-06', turns: 2 }],
   lineup: { stream_gauge: 1, groundwater_well: 1, rain_gauge: 1 },
   max_trades: 1,
+  max_bets: 1,
+  bet_points: 10,
 }
-const POOL = SITES.map(([site_id]) => ({ site_id, points: site_id }))
+const POOL = {
+  sites: SITES.map(([site_id]) => ({
+    site_id,
+    weeks: [{ week: '2026-06-29', points: site_id, change: 0.25 }],
+    usual: { points: site_id, change: 0.25 },
+    forecast: site_id === 5 ? { points: 8, change: 0.5, first: 4, slots: [4, 4.5] } : null,
+  })),
+  bets: [
+    { site_id: 5, line: 6.5 },
+    { site_id: 4, line: 2 },
+  ],
+}
+// Two steps: everything is earned in the second.
+const RUN = {
+  start: '2026-07-06T17:00:00-06:00',
+  end: '2026-07-11T17:00:00-06:00',
+  sites: SITES.map(([site_id]) => ({
+    site_id,
+    first: 4,
+    slots: [4, 5],
+    points: [0, 7],
+    forecast: null,
+  })),
+}
 
 function replayAt(turn: number, lineup: number[]): Replay {
   const history = [1, 2].slice(0, turn).map((number) => ({
@@ -38,6 +63,7 @@ function replayAt(turn: number, lineup: number[]): Replay {
     end: `2026-07-${number === 1 ? '11' : '18'}T17:00:00-06:00`,
     points: 10,
     sites: lineup.map((site_id) => ({ site_id, points: 10 / lineup.length })),
+    bets: number === 1 ? [{ site_id: 5, over: true, line: 6.5, points: 7, won: true }] : [],
   }))
   return { id: 7, first_week: '2026-07-06', turn, turns: 2, points: 10 * turn, history }
 }
@@ -76,11 +102,13 @@ describe('replays', () => {
             ? OPTIONS
             : url.includes('/pool')
               ? POOL
-              : url.endsWith('/replays/7')
-                ? replayAt(1, [1, 3, 4])
-                : url.endsWith('/replays')
-                  ? []
-                  : { status: 'ok' }
+              : url.includes('/turns/')
+                ? RUN
+                : url.endsWith('/replays/7')
+                  ? replayAt(1, [1, 3, 4])
+                  : url.endsWith('/replays')
+                    ? []
+                    : { status: 'ok' }
         return { ok: true, status: 200, json: async () => body }
       }),
     )
@@ -99,13 +127,41 @@ describe('replays', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pick Site 2' }))
     expect(screen.getByRole('button', { name: 'Pick Site 1' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Fill at random' }))
-    expect(screen.getByText('3 of 3 picked')).toBeInTheDocument()
+    expect(screen.getByText('3 of 3 picked, 0 of 1 bets')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Bets 0/1' }))
+    const bet = within(await screen.findByRole('group', { name: 'Bet on Site 5' }))
+    fireEvent.click(bet.getByRole('button', { name: 'over' }))
+    const other = within(screen.getByRole('group', { name: 'Bet on Site 4' }))
+    expect(other.getByRole('button', { name: 'under' })).toBeDisabled()
     fireEvent.click(play)
 
-    expect(await screen.findByText('Week 1 of 2')).toBeInTheDocument()
+    // The week unfolds first, and gives nothing away.
+    expect(await screen.findByText('0.00 points')).toBeInTheDocument()
+    expect(screen.getByText('Open')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the end' }))
+    // Seven points from each of three sites, and the bet.
+    expect(screen.getByText('31.00 points')).toBeInTheDocument()
+    expect(screen.getByText('Won')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText('Bets for week 2')).toBeInTheDocument()
     expect(posts).toEqual([
-      { url: '/api/v1/replays', body: { first_week: '2026-07-06', site_ids: [2, 3, 4] } },
+      {
+        url: '/api/v1/replays',
+        body: {
+          first_week: '2026-07-06',
+          site_ids: [2, 3, 4],
+          bets: [{ site_id: 5, over: true }],
+        },
+      },
     ])
+  })
+
+  it('shows what is known about a site before it is picked', async () => {
+    renderAt('/replay')
+    fireEvent.click(await screen.findByRole('button', { name: 'Site 5' }))
+    expect(screen.getByText('Rises 0.25 ft, 5.0 points')).toBeInTheDocument()
+    expect(screen.getByText('Rises 0.50 ft, 8.0 points')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Gage height chart' })).toBeInTheDocument()
   })
 
   it('trades a site and plays the next week', async () => {
@@ -119,13 +175,18 @@ describe('replays', () => {
     expect(picker.queryByRole('button', { name: 'Pick Site 3' })).not.toBeInTheDocument()
     fireEvent.click(pick)
 
-    expect(await screen.findByText('1 of 1 trades')).toBeInTheDocument()
+    expect(await screen.findByText('1 of 1 trades, 0 of 1 bets')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Trade Site 3', hidden: true })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Trade and play week 2', hidden: true }))
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip to the end' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByText('Final score')).toBeInTheDocument()
     expect(posts).toEqual([
-      { url: '/api/v1/replays/7/turns', body: { turn: 2, trades: [{ drop: 1, add: 5 }] } },
+      {
+        url: '/api/v1/replays/7/turns',
+        body: { turn: 2, trades: [{ drop: 1, add: 5 }], bets: [] },
+      },
     ])
     await waitFor(() => expect(screen.queryByText(/Play week/)).not.toBeInTheDocument())
   })

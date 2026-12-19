@@ -4,31 +4,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app import history
+from app import history, replays
 from app.auth import User, current_user
-from app.history import summarize
 from app.main import app
-from app.models import Site, SiteType, SiteWeek, SourceName
-from app.scoring import GameReadings, game_starting
+from app.models import Site, SiteForecast, SiteType, SiteWeek, SourceName
+from app.scoring import SLOTS
 from app.sources.base import Reading
 
 MONDAY = date(2020, 6, 1)
 URL = "/api/v1/replays"
-
-
-def test_summarize_keeps_only_readings_from_the_game() -> None:
-    window = game_starting(MONDAY)
-    hour = timedelta(hours=1)
-    readings = [
-        Reading(1, window.start + 2 * hour, 5.0),
-        Reading(1, window.start + hour, 4.0),
-        Reading(1, window.start + 3 * hour, 3.0),
-        Reading(1, window.start, 9.0),
-        Reading(1, window.end + hour, 9.0),
-        Reading(2, window.end + hour, 9.0),
-    ]
-    expected = GameReadings(first=4.0, lowest=3.0, highest=5.0, total=12.0)
-    assert summarize(readings, window) == {1: expected}
 
 
 class Season:
@@ -67,13 +51,29 @@ class Season:
                     lowest=100,
                     highest=100 + rise,
                     total=0,
+                    slots=[100, *[None] * (SLOTS - 2), 100 + rise],
                 )
             )
         return site.id
 
+    def forecast(self, site_id: int, week: int, rise: float) -> None:
+        self.session.add(
+            SiteForecast(
+                site_id=site_id,
+                week=MONDAY + timedelta(weeks=week),
+                first=100,
+                lowest=100,
+                highest=100 + rise,
+                total=0,
+                slots=[100 + rise] * SLOTS,
+            )
+        )
+        self.session.commit()
+
 
 @pytest.fixture
-def season(session: Session) -> Season:
+def season(session: Session, monkeypatch: pytest.MonkeyPatch) -> Season:
+    monkeypatch.setattr(replays, "MIN_STUDY_WEEKS", 1)
     return Season(session)
 
 
@@ -97,10 +97,19 @@ def test_a_whole_replay(season: Season, client: TestClient) -> None:
         ],
         "lineup": {"stream_gauge": 6, "groundwater_well": 3, "rain_gauge": 3},
         "max_trades": 2,
+        "max_bets": 3,
+        "bet_points": 10,
     }
     pool = client.get(f"{URL}/pool", params={"start": str(second_week)}).json()
-    assert {"site_id": season.streams[7], "points": 7.0} in pool
-    assert season.quiet not in {site["site_id"] for site in pool}
+    assert pool["bets"] == []
+    sites = {site["site_id"]: site for site in pool["sites"]}
+    assert season.quiet not in sites
+    assert sites[season.streams[7]] == {
+        "site_id": season.streams[7],
+        "weeks": [{"week": str(MONDAY), "points": 7.0, "change": 7.0}],
+        "usual": {"points": 7.0, "change": 7.0},
+        "forecast": None,
+    }
 
     response = start(client, season.lineup)
     assert response.status_code == 201
@@ -204,7 +213,60 @@ def test_history_goes_through_the_file(
     unknown = {**rows[0], "source_id": "not-in-the-catalog"}
     history._append(path, [*rows, unknown])
 
-    assert history.load_history(session, path) == 1
-    assert history.load_history(session, path) == 0
+    assert history.load_history(session, path.parent) == 1
+    assert history.load_history(session, path.parent) == 0
     row = session.get(SiteWeek, (site_id, week))
     assert (row.first, row.lowest, row.highest, row.total) == (2.0, 2.0, 3.0, 5.0)
+    assert row.slots == [3.0, *[None] * (SLOTS - 1)]
+
+
+@pytest.mark.db
+def test_bets_pay_for_beating_the_forecast(season: Season, client: TestClient) -> None:
+    # They rise 5, 6 and 7 every week, so the lines are halfway from there.
+    winner, loser, under = season.streams[5:8]
+    for site_id, line in ((winner, 4), (loser, 9), (under, 8)):
+        season.forecast(site_id, 1, line)
+    # Its line would be too low to bet on.
+    season.forecast(season.streams[1], 1, 0.5)
+    week = str(MONDAY + timedelta(weeks=1))
+    pool = client.get(f"{URL}/pool", params={"start": week}).json()
+    lines = {bet["site_id"]: bet["line"] for bet in pool["bets"]}
+    assert lines == {winner: 4.5, loser: 7.5, under: 7.5}
+
+    body = {
+        "first_week": week,
+        "site_ids": season.lineup,
+        "bets": [
+            {"site_id": winner, "over": True},
+            {"site_id": loser, "over": True},
+            {"site_id": under, "over": False},
+        ],
+    }
+    replay = client.post(URL, json=body).json()
+    [turn] = replay["history"]
+    assert {bet["site_id"]: bet["won"] for bet in turn["bets"]} == {
+        winner: True,
+        loser: False,
+        under: True,
+    }
+    assert replay["points"] == 15 + 2 * replays.BET_POINTS
+
+    run = client.get(f"{URL}/{replay['id']}/turns/1").json()
+    assert {site["site_id"] for site in run["sites"]} == {*season.lineup, loser, under}
+    watched = {site["site_id"]: site for site in run["sites"]}[winner]
+    assert watched["points"] == [0.0] * (SLOTS - 1) + [5.0]
+    assert watched["forecast"] == [104.0] * SLOTS
+    assert client.get(f"{URL}/{replay['id']}/turns/2").status_code == 404
+
+
+@pytest.mark.db
+def test_bad_bets_are_refused(season: Season, client: TestClient) -> None:
+    for site_id in season.streams[:3]:
+        season.forecast(site_id, 1, 5)
+    offered = season.streams[0]
+    week = str(MONDAY + timedelta(weeks=1))
+    for site_ids in ([offered, offered], [season.streams[4]], season.streams[:4]):
+        bets = [{"site_id": site_id, "over": True} for site_id in site_ids]
+        body = {"first_week": week, "site_ids": season.lineup, "bets": bets}
+        assert client.post(URL, json=body).status_code == 422, site_ids
+    assert client.get(URL).json() == []
