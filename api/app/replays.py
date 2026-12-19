@@ -26,7 +26,7 @@ LINEUP = {
 MAX_TRADES = 2
 MAX_TURNS = 10
 # Weeks players can study before a replay starts.
-MIN_STUDY_WEEKS = 2
+MIN_STUDY_WEEKS = 4
 
 MAX_BETS = 3
 BET_POINTS = 10
