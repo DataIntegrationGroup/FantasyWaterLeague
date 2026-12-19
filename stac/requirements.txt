@@ -1,0 +1,2 @@
+stac-fastapi-pgstac[server]==7.4.3
+pypgstac[psycopg]==0.10.3

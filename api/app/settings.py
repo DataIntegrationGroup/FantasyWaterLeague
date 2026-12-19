@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     authentik_disable_authentication: bool = False
     # Optional. Raises the USGS rate limit; https://api.waterdata.usgs.gov/signup/
     usgs_api_key: str | None = None
+    # Where game files go, as gs://bucket or a folder. Nothing is written without it.
+    export_url: str | None = None
+    # What the files' links in the STAC API start with, if not export_url.
+    export_href: str | None = None
     ocotillo_ogc_url: str = "https://ocotillo-api.newmexicowaterdata.org/ogcapi"
 
 

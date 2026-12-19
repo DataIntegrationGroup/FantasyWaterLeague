@@ -55,5 +55,65 @@ services:
       api:
         condition: service_healthy
 
+  # The STAC catalog of game files. Off unless asked for:
+  #   docker compose --profile stac up --build
+  stac-setup:
+    profiles: [stac]
+    build: ./stac
+    command: ["python", "setup_db.py"]
+    environment:
+      PGHOST: db
+      PGUSER: fwl
+      PGPASSWORD: fwl
+      PGDATABASE: fwl
+      APP_PASSWORD: fwl
+      STAC_PASSWORD: fwl
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Writes the files once. Run it again after finishing a season.
+  stac-export:
+    profiles: [stac]
+    build: ./api
+    command: ["python", "-m", "app.exports"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://fwl:fwl@db:5432/fwl
+      EXPORT_URL: file:///exports
+      EXPORT_HREF: http://localhost:8082
+    volumes:
+      - exports:/exports
+    depends_on:
+      api:
+        condition: service_healthy
+      stac-setup:
+        condition: service_completed_successfully
+
+  stac:
+    profiles: [stac]
+    build: ./stac
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGUSER: fwl_stac
+      PGPASSWORD: fwl
+      PGDATABASE: fwl
+      ENABLED_EXTENSIONS: query,sort,fields,filter,pagination,collection_search
+      STAC_FASTAPI_TITLE: Fantasy Water League
+    ports:
+      - "8081:8080"
+    depends_on:
+      stac-setup:
+        condition: service_completed_successfully
+
+  stac-files:
+    profiles: [stac]
+    image: nginx:alpine
+    ports:
+      - "8082:80"
+    volumes:
+      - exports:/usr/share/nginx/html:ro
+
 volumes:
+  exports:
   pgdata:

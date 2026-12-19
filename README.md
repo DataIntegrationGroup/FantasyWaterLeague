@@ -13,6 +13,8 @@ This is a ground-up rewrite on the Data Services stack. The 2023 beta lives on t
 | --- | --- |
 | `api/` | FastAPI, SQLAlchemy 2, Alembic, PostGIS. Managed with `uv`. |
 | `ui/` | React, TypeScript, Vite, TanStack Query, MapLibre, [Data Services design system](https://github.com/DataIntegrationGroup/DataServicesDesignSystem). Linted with Biome, tested with Vitest. |
+| `stac/` | The STAC API's image: stac-fastapi on pgSTAC, and the script that prepares its database. |
+| `infra/` | Terraform for Google Cloud: the database, the game files' bucket and the STAC API. |
 | `docker-compose.yml` | PostGIS, the API and the ingestion worker for local development. |
 
 ## Run locally
@@ -160,6 +162,57 @@ them into the database. To add weeks, extend `WEEKS` in `api/app/history.py` and
 None needs a key. Open-Meteo data is CC BY 4.0, so the pages credit it. The ingest worker
 refreshes the live forecasts every three hours. `api/app/data/river_forecast_points.csv`
 matches NWS forecast points to USGS gauges.
+
+## Game files and STAC
+
+Every past week and every finished season is written as GeoParquet and CSV, and listed in a
+[STAC](https://stacspec.org) API. Seasons show the lineup, points and bets, but not whose
+they are. `api/app/exports.py` writes them. To try it locally:
+
+```bash
+docker compose --profile stac up --build
+```
+
+The API is at http://localhost:8081 and its files at http://localhost:8082. Try
+http://localhost:8081/collections/games/items. After finishing another season, run
+`docker compose --profile stac up stac-export` to add it.
+
+## Google Cloud
+
+`infra/` adds these to the project that holds the Data Services `dataservices` Cloud SQL
+instance. It reads the instance but never changes its settings, because other applications
+keep their data there.
+
+- A database, `fwl`, with three logins: an administrator, the game, and the STAC API
+- A bucket for the game files
+- Cloud Run: the STAC API, a job that prepares the database, and a job that pulls data once
+  and writes the files
+
+It does not deploy the game's own API or pages yet. `bootstrap` is applied once, by hand,
+and makes the state bucket and the image repository.
+
+```bash
+gcloud auth login && gcloud auth application-default login
+export TF_VAR_project_id=<project> TF_VAR_image_tag=$(git rev-parse --short HEAD)
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap apply
+
+REPO=$(terraform -chdir=infra/bootstrap output -raw image_repository)
+gcloud auth configure-docker ${REPO%%/*}
+docker build --platform linux/amd64 --push -t $REPO/fwl-stac:$TF_VAR_image_tag stac
+docker build --platform linux/amd64 --push -t $REPO/fwl-api:$TF_VAR_image_tag api
+
+terraform -chdir=infra/main init \
+  -backend-config="bucket=$(terraform -chdir=infra/bootstrap output -raw state_bucket)"
+terraform -chdir=infra/main plan
+terraform -chdir=infra/main apply
+gcloud run jobs execute fwl-ingest --region us-west4 --project $TF_VAR_project_id
+```
+
+The STAC API and bucket are private unless `public` is set to true. Two things reach past
+the `fwl` database: the administrator login is an administrator of the whole instance, as
+Cloud SQL makes it, and the roles pgSTAC creates (`pgstac_admin`, `pgstac_ingest`,
+`pgstac_read`) are shared by every database on the instance.
 
 ## UI components
 
