@@ -177,6 +177,11 @@ The API is at http://localhost:8081 and its files at http://localhost:8082. Try
 http://localhost:8081/collections/games/items. After finishing another season, run
 `docker compose --profile stac up stac-export` to add it.
 
+The Data page, at `/data`, browses the catalog: pick a week, see its sites on a map, look up
+any of them, and download the file. It shows the STAC request behind each view. It reads the
+public catalog unless `VITE_STAC_URL` in `ui/.env.local` says otherwise, for example
+`http://localhost:8081` to see your own local seasons.
+
 ## Google Cloud
 
 `infra/` adds these to the project that holds the Data Services `dataservices` Cloud SQL

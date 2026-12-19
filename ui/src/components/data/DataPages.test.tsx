@@ -1,0 +1,110 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import App from '@/App'
+import type { SiteFeature } from '@/api/client'
+import { parseCsv } from '@/api/stac'
+import { TooltipProvider } from '@/components/ui/tooltip'
+
+// A button for each point on the map.
+vi.mock('@/components/SiteMap', () => ({
+  SiteMap: ({ sites, onSelect }: { sites: SiteFeature[]; onSelect: (id: number) => void }) =>
+    sites.map(({ id }) => (
+      <button type="button" key={id} onClick={() => onSelect(id)}>
+        Point {id}
+      </button>
+    )),
+}))
+
+const CSV = `week,source,source_id,site_type,name,url,points,slots,lon,lat
+2026-07-06,usgs,USGS-1,stream_gauge,"PECOS R, ""OLD"" BRIDGE",https://example.org,5.0,1||2,-105,35
+2026-07-06,cocorahs,NM-2,rain_gauge,Taos,https://example.org,,,-105.5,36.4
+`
+const ITEM = {
+  id: 'game-2026-07-06',
+  collection: 'games',
+  properties: {
+    title: 'Week of July 6, 2026',
+    start_datetime: '2026-07-06T23:00:00Z',
+    end_datetime: '2026-07-11T23:00:00Z',
+    'table:row_count': 2,
+    'table:columns': [{ name: 'points', type: 'double', description: 'Points earned' }],
+  },
+  assets: { csv: { href: 'https://files.example/game.csv', title: 'CSV', type: 'text/csv' } },
+}
+
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const body = url.endsWith('/collections')
+        ? { collections: [{ id: 'games', title: 'Games', description: 'One week each.' }] }
+        : url.includes('/items?')
+          ? { features: [ITEM], links: [] }
+          : url.includes('/items/')
+            ? ITEM
+            : url.includes('/sites')
+              ? { type: 'FeatureCollection', features: [] }
+              : null
+      return { ok: true, json: async () => body, text: async () => CSV }
+    }),
+  )
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function renderAt(path: string) {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>,
+  )
+}
+
+it('lists files and filters them by date', async () => {
+  renderAt('/data')
+  expect(await screen.findByText('Week of July 6, 2026')).toBeTruthy()
+
+  fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-07-01' } })
+  const request = await screen.findByRole('link', { name: /datetime=2026-07-01T00:00:00Z\/\.\./ })
+  expect(fetch).toHaveBeenCalledWith(request.getAttribute('href'))
+
+  fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-06-01' } })
+  expect(await screen.findByText(/first date is after the second/)).toBeTruthy()
+})
+
+it('opens a file and shows a site picked on the map', async () => {
+  renderAt('/data')
+  fireEvent.click(await screen.findByText('Week of July 6, 2026'))
+
+  expect(await screen.findByText('Showing 2 of 2, most points first')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'CSV' }).getAttribute('href')).toBe(
+    'https://files.example/game.csv',
+  )
+  fireEvent.click(screen.getByText('Point 1'))
+  expect(await screen.findByText('Points earned')).toBeTruthy()
+
+  fireEvent.change(screen.getByLabelText('Search sites'), { target: { value: 'taos' } })
+  expect(screen.getByText('Showing 1 of 1, most points first')).toBeTruthy()
+})
+
+it('reads names with commas and quotes, and empty values', () => {
+  const [pecos, taos] = parseCsv(CSV)
+  expect(pecos.name).toBe('PECOS R, "OLD" BRIDGE')
+  expect(pecos.slots).toBe('1||2')
+  expect(taos.points).toBe('')
+  expect(taos.lat).toBe('36.4')
+})

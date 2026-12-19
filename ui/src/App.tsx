@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { HouseIcon, MapIcon, PlayIcon, SearchIcon, TrophyIcon } from 'lucide-react'
+import { DatabaseIcon, HouseIcon, MapIcon, PlayIcon, SearchIcon, TrophyIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 import { getHealth, getSites } from '@/api/client'
 import { AppShell, type AppShellNavGroup } from '@/components/app-shell'
+import { DataPages } from '@/components/data/DataPages'
 import { HomePage } from '@/components/home/HomePage'
 import { HuntPages } from '@/components/hunt/HuntPages'
 import { LeaderboardPage } from '@/components/leaderboard/LeaderboardPage'
@@ -24,6 +25,7 @@ const NAV: AppShellNavGroup[] = [
       { label: 'Hunt', href: '/hunt', icon: SearchIcon },
       { label: 'Leaderboard', href: '/leaderboard', icon: TrophyIcon },
       { label: 'Map', href: '/sites', icon: MapIcon },
+      { label: 'Data', href: '/data', icon: DatabaseIcon },
     ],
   },
 ]
@@ -90,6 +92,7 @@ export default function App() {
         />
         <Route path="/replay/*" element={<ReplayPages />} />
         <Route path="/hunt/*" element={<HuntPages />} />
+        <Route path="/data/*" element={<DataPages />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
       </Routes>
     </AppShell>
