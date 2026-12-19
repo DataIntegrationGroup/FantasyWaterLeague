@@ -21,6 +21,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { WellHistory } from '@/components/WellHistory'
+import { WellCutaway } from '@/components/well/WellCutaway'
 import { formatTime, SITE_TYPES, SOURCE_LABELS } from '@/sites'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -71,6 +72,8 @@ export function SiteDetail({ site }: { site: Site }) {
           </div>
         )
       )}
+
+      {site.site_type === 'groundwater_well' && <WellCutaway site={site} />}
 
       {outlook.isPending && <Skeleton aria-label="Loading the game" className="h-64" />}
       {outlook.isError && (

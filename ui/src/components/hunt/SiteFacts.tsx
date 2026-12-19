@@ -4,6 +4,7 @@ import { getHuntSite, type HuntSite, type Site } from '@/api/client'
 import { SiteIcon } from '@/components/SiteIcon'
 import { Skeleton } from '@/components/ui/skeleton'
 import { WellHistory } from '@/components/WellHistory'
+import { WellCutaway } from '@/components/well/WellCutaway'
 import { formatWeek, SITE_TYPES, SOURCE_LABELS } from '@/sites'
 
 type Props = {
@@ -12,10 +13,12 @@ type Props = {
   week: string | null
   /** What to do with the site. Goes above the long record, to be in reach on a phone. */
   children?: ReactNode
+  /** Shows the inside of a well, once its clue is settled. */
+  reveal?: boolean
 }
 
 /** What a player can look up about a site while working on a clue. */
-export function SiteFacts({ site, week, children }: Props) {
+export function SiteFacts({ site, week, children, reveal = false }: Props) {
   const facts = useQuery({
     queryKey: ['hunt-site', site.id],
     queryFn: () => getHuntSite(site.id),
@@ -49,6 +52,7 @@ export function SiteFacts({ site, week, children }: Props) {
           <Weeks site={site} weeks={facts.data.weeks} asked={week} />
         ))}
       {children}
+      {isWell && reveal && <WellCutaway site={site} />}
       {isWell && <WellHistory siteId={site.id} />}
     </div>
   )

@@ -82,6 +82,26 @@ class WellLevel(BaseModel):
     depth: float
 
 
+class WellHistory(BaseModel):
+    """A well as it was built, and its long record of hand measurements."""
+
+    # Feet to the bottom. Null where nobody recorded it, and so is the aquifer.
+    well_depth: float | None
+    aquifer: str | None
+    levels: list[WellLevel]
+
+
+class WellSummary(BaseModel):
+    """A well with enough of a record to watch over time."""
+
+    site_id: int
+    first_measured: date
+    last_measured: date
+    measurements: int
+    # Feet the water has fallen. Below zero if it rose.
+    drop: float
+
+
 class ReplayOptions(BaseModel):
     starts: list[StartWeek]
     lineup: dict[SiteType, int]

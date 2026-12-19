@@ -3,6 +3,7 @@ import {
   CircleHelpIcon,
   CogIcon,
   DatabaseIcon,
+  DropletIcon,
   HouseIcon,
   MapIcon,
   PlayIcon,
@@ -26,6 +27,7 @@ import { SitesPage } from '@/components/SitesPage'
 import { TeamBadge } from '@/components/team/TeamBadge'
 import { UserMenu } from '@/components/UserMenu'
 import { Badge } from '@/components/ui/badge'
+import { WellPages } from '@/components/well/WellPages'
 import { TEAM_COLORS, useTeam } from '@/team'
 
 const NAV: AppShellNavGroup[] = [
@@ -36,6 +38,7 @@ const NAV: AppShellNavGroup[] = [
       { label: 'Hunt', href: '/hunt', icon: SearchIcon },
       { label: 'Leaderboard', href: '/leaderboard', icon: TrophyIcon },
       { label: 'Map', href: '/sites', icon: MapIcon },
+      { label: 'Wells', href: '/wells', icon: DropletIcon },
       { label: 'Data', href: '/data', icon: DatabaseIcon },
     ],
   },
@@ -110,6 +113,7 @@ export default function App() {
         />
         <Route path="/replay/*" element={<ReplayPages />} />
         <Route path="/hunt/*" element={<HuntPages />} />
+        <Route path="/wells/*" element={<WellPages sites={sites} />} />
         <Route path="/data/*" element={<DataPages />} />
         <Route path="/help" element={<HelpPage />} />
         <Route path="/engineering" element={<EngineeringPage />} />

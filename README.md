@@ -163,6 +163,19 @@ None needs a key. Open-Meteo data is CC BY 4.0, so the pages credit it. The inge
 refreshes the live forecasts every three hours. `api/app/data/river_forecast_points.csv`
 matches NWS forecast points to USGS gauges.
 
+## Pictures of wells
+
+A well's site page, and a hunt clue about a well once it's settled, show the well cut open with
+the last week of readings moving the water. `/wells` lists the wells with at least 15 hand
+measurements, and plays each one's whole record. The well depths and aquifer names come from
+USGS and the Bureau, and are in `api/app/data/wells.csv`. Nobody has drilling logs for these
+wells in a form we can read, so the layers of ground are only an illustration, and the pages
+say so.
+
+The cards in the pictures are HTML. Chrome 157 and later draws them into the canvas with
+[HTML-in-canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas), so the water
+can bend them. Other browsers lay the same cards on top.
+
 ## Help and engineering pages
 
 `/help` explains the rules and `/engineering` explains how the system works. Both are written

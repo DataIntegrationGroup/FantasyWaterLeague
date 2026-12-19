@@ -114,10 +114,14 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays
         : url.endsWith('/sites')
           ? { type: 'FeatureCollection', features: sites }
           : url.endsWith('/history')
-            ? [
-                { measured_at: '1994-03-20T12:00:00Z', depth: 131.5 },
-                { measured_at: '2026-11-06T17:50:00Z', depth: 129.72 },
-              ]
+            ? {
+                well_depth: 575,
+                aquifer: 'San Andres Limestone',
+                levels: [
+                  { measured_at: '1994-03-20T12:00:00Z', depth: 131.5 },
+                  { measured_at: '2026-11-06T17:50:00Z', depth: 129.72 },
+                ],
+              }
             : url.endsWith('/outlook')
               ? outlookOf(url)
               : url.endsWith('/scores')

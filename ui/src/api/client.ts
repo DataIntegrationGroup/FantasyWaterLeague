@@ -52,6 +52,22 @@ export type LiveOutlook = Outlook & {
 
 export type WellLevel = { measured_at: string; depth: number }
 
+/** A well as it was built, and its long record of hand measurements. */
+export type WellHistory = {
+  well_depth: number | null
+  aquifer: string | null
+  levels: WellLevel[]
+}
+
+/** A well with enough of a record to watch over time. */
+export type WellSummary = {
+  site_id: number
+  first_measured: string
+  last_measured: string
+  measurements: number
+  drop: number
+}
+
 export type BetOffer = { site_id: number; line: number }
 
 export type ReplayPool = { sites: Outlook[]; bets: BetOffer[] }
@@ -220,7 +236,8 @@ async function getCatalog(path: string): Promise<SiteCollection> {
   }
 }
 
-export const getWellHistory = (siteId: number) => get<WellLevel[]>(`/sites/${siteId}/history`)
+export const getWellHistory = (siteId: number) => get<WellHistory>(`/sites/${siteId}/history`)
+export const getWells = () => get<WellSummary[]>('/sites/wells')
 export const getOutlook = (siteId: number) => get<LiveOutlook>(`/sites/${siteId}/outlook`)
 
 export function getObservations(siteId: number, start: Date): Promise<Observation[]> {

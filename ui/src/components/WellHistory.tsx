@@ -19,8 +19,8 @@ export function WellHistory({ siteId }: { siteId: number }) {
         <p className="text-sm text-muted-foreground">Weaver isn't answering right now.</p>
       )}
       {history.isSuccess &&
-        (history.data.length > 1 ? (
-          <RecordChart levels={history.data} />
+        (history.data.levels.length > 1 ? (
+          <RecordChart levels={history.data.levels} />
         ) : (
           <p className="text-sm text-muted-foreground">
             Too few hand measurements to draw a record.

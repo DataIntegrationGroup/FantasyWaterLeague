@@ -279,7 +279,7 @@ function Settled({ clue, site, last, onNext }: SettledProps) {
         </p>
       </div>
       <TeamButton onClick={onNext}>{last ? 'See how you did' : 'Next clue'}</TeamButton>
-      {site && <SiteFacts site={site} week={clue.week} />}
+      {site && <SiteFacts site={site} week={clue.week} reveal />}
     </>
   )
 }

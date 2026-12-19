@@ -14,16 +14,22 @@ from app.schemas import (
     ObservationOut,
     Point,
     SiteCollection,
-    WellLevel,
     SiteFeature,
     SiteSummary,
+    WellHistory,
+    WellLevel,
+    WellSummary,
 )
 from app.sources import weaver
 from app.sources.base import SourceError
+from app.wells import well_records
 
 router = APIRouter(prefix="/sites", tags=["sites"])
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+# Fewer than this is too few to watch over time.
+MIN_MEASUREMENTS = 15
 
 
 def _with_latest() -> Select:
@@ -82,6 +88,27 @@ def list_sites(
     return SiteCollection(features=[_feature(row) for row in session.execute(query)])
 
 
+@router.get("/wells")
+def list_wells(session: SessionDep) -> list[WellSummary]:
+    """Active wells with a long record, the longest first."""
+    wells = []
+    for site in session.scalars(
+        select(Site).where(Site.site_type == SiteType.GROUNDWATER_WELL, Site.is_active)
+    ):
+        record = well_records().get((site.source, site.source_id))
+        if record and record.measurements >= MIN_MEASUREMENTS:
+            wells.append(
+                WellSummary(
+                    site_id=site.id,
+                    first_measured=record.first_measured,
+                    last_measured=record.last_measured,
+                    measurements=record.measurements,
+                    drop=round(record.drop, 2),
+                )
+            )
+    return sorted(wells, key=lambda well: well.first_measured)
+
+
 @router.get("/{site_id}")
 def get_site(site_id: int, session: SessionDep) -> SiteFeature:
     row = session.execute(_with_latest().where(Site.id == site_id)).one_or_none()
@@ -100,7 +127,7 @@ def get_outlook(site_id: int, session: SessionDep) -> LiveOutlook:
 
 
 @router.get("/{site_id}/history")
-def get_well_history(site_id: int, session: SessionDep) -> list[WellLevel]:
+def get_well_history(site_id: int, session: SessionDep) -> WellHistory:
     """A well's long record of hand measurements, from Weaver. Empty for other sites."""
     site = session.get(Site, site_id)
     if site is None:
@@ -109,7 +136,12 @@ def get_well_history(site_id: int, session: SessionDep) -> list[WellLevel]:
         levels = weaver.fetch_levels(site)
     except SourceError as error:
         raise HTTPException(status_code=502, detail="Weaver didn't answer") from error
-    return [WellLevel(measured_at=at, depth=depth) for at, depth in levels]
+    record = well_records().get((site.source, site.source_id))
+    return WellHistory(
+        well_depth=record and record.well_depth,
+        aquifer=record and record.aquifer,
+        levels=[WellLevel(measured_at=at, depth=depth) for at, depth in levels],
+    )
 
 
 @router.get("/{site_id}/observations")
