@@ -209,10 +209,24 @@ terraform -chdir=infra/main apply
 gcloud run jobs execute fwl-ingest --region us-west4 --project $TF_VAR_project_id
 ```
 
-The STAC API and bucket are private unless `public` is set to true. Two things reach past
-the `fwl` database: the administrator login is an administrator of the whole instance, as
-Cloud SQL makes it, and the roles pgSTAC creates (`pgstac_admin`, `pgstac_ingest`,
-`pgstac_read`) are shared by every database on the instance.
+Anyone can read the STAC API and the files, unless `public` is set to false.
+
+`dataservices` already has another pgSTAC catalog, in its `stac` database, and Postgres
+shares pgSTAC's roles between them. So before the first full apply, make the administrator
+login, then let it use those roles:
+
+```bash
+terraform -chdir=infra/main apply -target=google_sql_user.admin
+```
+
+```sql
+-- As the login that installed the other catalog
+GRANT pgstac_admin, pgstac_read, pgstac_ingest TO fwl_admin WITH ADMIN OPTION;
+```
+
+Because the roles are shared, the game's login could also write to the other catalog, and
+Cloud SQL makes `fwl_admin` an administrator of the whole instance. Only the setup job uses
+`fwl_admin`.
 
 ## UI components
 

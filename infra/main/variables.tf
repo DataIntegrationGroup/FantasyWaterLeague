@@ -23,5 +23,5 @@ variable "image_tag" {
 variable "public" {
   type        = bool
   description = "Let anyone read the STAC API and the game files. Otherwise only people and services granted access can."
-  default     = false
+  default     = true
 }
