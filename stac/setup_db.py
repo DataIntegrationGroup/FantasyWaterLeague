@@ -22,32 +22,44 @@ LOGINS = {
 }
 
 
+def role_exists(db: psycopg.Connection, name: str) -> bool:
+    found = db.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [name])
+    return found.fetchone() is not None
+
+
 def main() -> None:
     with psycopg.connect(autocommit=True) as db:
         database = sql.Identifier(db.info.dbname)
         db.execute("CREATE EXTENSION IF NOT EXISTS postgis")
         # Any login on the instance can connect to a new database until this.
-        db.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database))
+        db.execute(
+            sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database)
+        )
 
-        # pgSTAC creates roles and then acts as them. Since Postgres 16 an administrator
-        # who isn't a superuser, as on Cloud SQL, has to ask for that.
-        options = ""
-        if db.info.server_version >= 160000:
-            options = "-c createrole_self_grant=set,inherit"
+        # pgSTAC makes these roles if they are missing and then acts as them. Since
+        # Postgres 16 an administrator who isn't a superuser, as on Cloud SQL, has to be
+        # given that right, so make them first.
+        for group in ("pgstac_admin", "pgstac_read", "pgstac_ingest"):
+            name = sql.Identifier(group)
+            if not role_exists(db, group):
+                db.execute(sql.SQL("CREATE ROLE {}").format(name))
+            db.execute(
+                sql.SQL("GRANT {} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE").format(
+                    name
+                )
+            )
 
-    subprocess.run(
-        ["pypgstac", "migrate"], check=True, env={**os.environ, "PGOPTIONS": options}
-    )
+    subprocess.run(["pypgstac", "migrate"], check=True)
 
     with psycopg.connect(autocommit=True) as db:
         for login, (password, group) in LOGINS.items():
             name = sql.Identifier(login)
-            exists = db.execute(
-                "SELECT 1 FROM pg_roles WHERE rolname = %s", [login]
-            ).fetchone()
+            exists = role_exists(db, login)
             db.execute(
                 sql.SQL("{} ROLE {} LOGIN PASSWORD {}").format(
-                    sql.SQL("ALTER" if exists else "CREATE"), name, sql.Literal(password)
+                    sql.SQL("ALTER" if exists else "CREATE"),
+                    name,
+                    sql.Literal(password),
                 )
             )
             db.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(group), name))

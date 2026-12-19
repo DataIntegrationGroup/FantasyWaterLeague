@@ -22,12 +22,17 @@ resource "google_sql_database" "fwl" {
   }
 }
 
-# Letters and digits only: the passwords go into connection URLs.
+# The instance requires all four kinds of character. These two special ones are safe in a
+# connection URL.
 resource "random_password" "db" {
   for_each = toset(["admin", "app", "stac"])
 
-  length  = 32
-  special = false
+  length           = 32
+  min_lower        = 1
+  min_upper        = 1
+  min_numeric      = 1
+  min_special      = 1
+  override_special = "-_"
 }
 
 # Cloud SQL makes this an administrator of the whole instance, which installing
