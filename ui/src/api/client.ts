@@ -27,8 +27,27 @@ export type SiteCollection = { type: 'FeatureCollection'; features: SiteFeature[
 
 export type Observation = { observed_at: string; value: number; qualifier: string | null }
 
+export type AuthConfig = {
+  login_required: boolean
+  authority: string | null
+  client_id: string | null
+}
+
+/** The signed-in player's token. Unset when login is off. */
+type Login = { getToken: () => Promise<string | undefined>; onRejected: () => void }
+let login: Login | null = null
+
+export function setLogin(value: Login | null) {
+  login = value
+}
+
 async function get<T>(path: string): Promise<T> {
-  const response = await fetch(`/api/v1${path}`)
+  const token = await login?.getToken()
+  const response = await fetch(
+    `/api/v1${path}`,
+    token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+  )
+  if (response.status === 401) login?.onRejected()
   if (!response.ok) {
     throw new Error(`GET ${path} failed: ${response.status}`)
   }
@@ -36,6 +55,7 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const getHealth = () => get<Health>('/health')
+export const getAuthConfig = () => get<AuthConfig>('/auth/config')
 export const getSites = () => get<SiteCollection>('/sites')
 
 export function getObservations(siteId: number, start: Date): Promise<Observation[]> {

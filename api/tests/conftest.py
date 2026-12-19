@@ -5,8 +5,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.db import get_engine, get_session
-from app.main import app
+# Set before the app is imported, because it checks its login settings on import.
+os.environ["ENVIRONMENT"] = "local"
+os.environ["AUTHENTIK_DISABLE_AUTHENTICATION"] = "true"
+
+from app.db import get_engine, get_session  # noqa: E402
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture

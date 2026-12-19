@@ -9,9 +9,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://fwl:fwl@localhost:5432/fwl"
-    environment: str = "local"
+    # Only "local" allows login to be off, so it has to be asked for.
+    environment: str = "production"
     sentry_dsn: str | None = None
     cors_origins: list[str] = ["http://localhost:5173"]
+    # Login. The URL is the Authentik provider's issuer, .../application/o/<slug>/
+    authentik_url: str = ""
+    authentik_client_id: str = ""
+    authentik_disable_authentication: bool = False
     # Optional. Raises the USGS rate limit; https://api.waterdata.usgs.gov/signup/
     usgs_api_key: str | None = None
     ocotillo_ogc_url: str = "https://ocotillo-api.newmexicowaterdata.org/ogcapi"

@@ -12,6 +12,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "pydantic>=2.10",
   "pydantic-settings>=2.7",
+  "pyjwt[crypto]>=2.10",
   "sentry-sdk[fastapi]>=2.20",
   "sqlalchemy>=2.0",
   "tzdata>=2025.1",

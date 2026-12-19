@@ -35,6 +35,32 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
+## Login
+
+Players sign in with Authentik. Only `/api/v1/health` and `/api/v1/auth/config` answer
+without a token. `docker compose` switches login off for local development:
+`AUTHENTIK_DISABLE_AUTHENTICATION=true` works only with `ENVIRONMENT=local`, and the API
+refuses to start with it anywhere else, or with login on and no Authentik settings.
+
+To deploy, or to try real login locally, create an OAuth2/OpenID provider and application
+in Authentik:
+
+- Client type: public
+- Redirect URI: `<the UI's address>/callback`, for example `http://localhost:5173/callback`
+- Signing key: an RSA certificate (tokens must be RS256)
+- Scopes: `openid`, `profile`, `email`, `offline_access`
+- Application bindings: Bureau staff. The API accepts anyone Authentik lets into the
+  application.
+
+Then set these for the API (locally, in a `.env` file next to `docker-compose.yml`). The
+UI asks the API for them, so it needs no settings of its own.
+
+```bash
+AUTHENTIK_DISABLE_AUTHENTICATION=false
+AUTHENTIK_URL=https://<authentik host>/application/o/<application slug>/
+AUTHENTIK_CLIENT_ID=<client ID>
+```
+
 ## Sites and data
 
 The `ingest` service fills the catalog on first start, which takes about two minutes,

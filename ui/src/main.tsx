@@ -3,6 +3,7 @@ import { ThemeProvider } from 'next-themes'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { LoginGate } from './components/LoginGate'
 import { TooltipProvider } from './components/ui/tooltip'
 import './index.css'
 
@@ -16,7 +17,9 @@ createRoot(root).render(
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <App />
+          <LoginGate>
+            <App />
+          </LoginGate>
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

@@ -6,6 +6,7 @@ import { AppShell, type AppShellNavGroup } from '@/components/app-shell'
 import { ModeToggle } from '@/components/mode-toggle'
 import { SiteDetail } from '@/components/SiteDetail'
 import { SitesPage } from '@/components/SitesPage'
+import { UserMenu } from '@/components/UserMenu'
 import { Badge } from '@/components/ui/badge'
 
 const NAV: AppShellNavGroup[] = [{ items: [{ label: 'Sites', href: '/', icon: MapIcon }] }]
@@ -38,6 +39,7 @@ export default function App() {
         <>
           <Badge variant={health.isError ? 'destructive' : 'outline'}>API: {status}</Badge>
           <ModeToggle />
+          <UserMenu />
         </>
       }
       panelTitle={selected?.properties.name}

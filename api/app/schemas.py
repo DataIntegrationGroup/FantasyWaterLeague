@@ -52,3 +52,9 @@ class SourceStatus(BaseModel):
     finished_at: datetime | None
     row_count: int
     error: str | None
+
+
+class AuthConfig(BaseModel):
+    login_required: bool
+    authority: str | None = None
+    client_id: str | None = None
