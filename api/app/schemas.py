@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import RunKind, RunStatus, SiteType, SourceName
+from app.models import MoveKind, RunKind, RunStatus, SiteType, SourceName
 
 
 class SiteSummary(BaseModel):
@@ -220,3 +220,105 @@ class TeamLook(BaseModel):
     name: str = Field(min_length=1, max_length=30)
     color: Literal["acequia", "chile", "cottonwood", "juniper", "plum", "turquoise"]
     emblem: Literal["fish", "bird", "turtle", "rabbit", "snail", "squirrel"]
+
+
+class SearchArea(BaseModel):
+    """A circle on the map to look in."""
+
+    coordinates: tuple[float, float]
+    miles: int
+
+
+class HuntGuess(BaseModel):
+    site_id: int
+    correct: bool
+    # Why it is or isn't an answer.
+    reason: str
+
+
+class HuntClue(BaseModel):
+    text: str
+    site_type: SiteType
+    # The past week it asks about.
+    week: date | None
+    status: Literal["open", "solved", "revealed"]
+    # What it earned or, while it is open, what it would earn now.
+    points: int
+    # Where the clue itself says to look, if it names a place to compare sites in.
+    area: SearchArea | None
+    hint: SearchArea | None
+    guesses: list[HuntGuess]
+    # One answer, once the player gave up.
+    revealed: HuntGuess | None
+
+
+class HuntOut(BaseModel):
+    id: int
+    # Set for the hunt everyone plays that week.
+    week: date | None
+    points: int
+    total_clues: int
+    # What a wrong guess or a hint takes off a clue.
+    penalty: int
+    finished: bool
+    # Those solved, and the one being worked on. Later ones stay a surprise.
+    clues: list[HuntClue]
+
+
+class HuntAction(BaseModel):
+    """A move on one clue, counted from 0."""
+
+    clue: int
+    kind: MoveKind
+    site_id: int | None = None
+
+
+class HuntRecord(BaseModel):
+    """A well's hand measurements, and feet down to the water at either end."""
+
+    first_measured: date
+    last_measured: date
+    measurements: int
+    first_depth: float
+    last_depth: float
+
+
+class HuntWeek(BaseModel):
+    week: date
+    # Feet the water rose, or inches of rain.
+    change: float
+
+
+class HuntSite(BaseModel):
+    """What a player can look up about a site to solve a clue."""
+
+    record: HuntRecord | None
+    weeks: list[HuntWeek]
+
+
+class Standing(BaseModel):
+    rank: int
+    # Null until the player names a team.
+    team: TeamLook | None
+    is_you: bool
+    points: float
+
+
+class SeasonStanding(Standing):
+    """A player's best season. Points are for an average week."""
+
+    first_week: date
+    weeks: int
+
+
+class HuntStanding(Standing):
+    solved: int
+    total_clues: int
+
+
+class Leaderboard(BaseModel):
+    # Shorter seasons don't count.
+    min_season_weeks: int
+    seasons: list[SeasonStanding]
+    hunt_week: date
+    hunt: list[HuntStanding]

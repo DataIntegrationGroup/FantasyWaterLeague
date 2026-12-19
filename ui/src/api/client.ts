@@ -102,6 +102,61 @@ export type GameScores = { start: string; end: string; scores: SiteScore[] }
 
 export type Team = { name: string; color: TeamColor; emblem: Emblem }
 
+/** A circle on the map to look in. */
+export type SearchArea = { coordinates: [number, number]; miles: number }
+
+/** A site, and why it is or isn't an answer. */
+export type HuntGuess = { site_id: number; correct: boolean; reason: string }
+
+export type HuntClue = {
+  text: string
+  site_type: SiteType
+  week: string | null
+  status: 'open' | 'solved' | 'revealed'
+  /** What it earned or, while it is open, what it would earn now. */
+  points: number
+  area: SearchArea | null
+  hint: SearchArea | null
+  guesses: HuntGuess[]
+  revealed: HuntGuess | null
+}
+
+export type Hunt = {
+  id: number
+  /** Set for the hunt everyone plays that week. */
+  week: string | null
+  points: number
+  total_clues: number
+  penalty: number
+  finished: boolean
+  /** Those solved, and the one being worked on. */
+  clues: HuntClue[]
+}
+
+export type HuntMove = { clue: number; kind: 'guess' | 'hint' | 'reveal'; site_id?: number }
+
+export type HuntSite = {
+  record: {
+    first_measured: string
+    last_measured: string
+    measurements: number
+    first_depth: number
+    last_depth: number
+  } | null
+  weeks: { week: string; change: number }[]
+}
+
+export type Standing = { rank: number; team: Team | null; is_you: boolean; points: number }
+export type SeasonStanding = Standing & { first_week: string; weeks: number }
+export type HuntStanding = Standing & { solved: number; total_clues: number }
+
+export type Leaderboard = {
+  min_season_weeks: number
+  seasons: SeasonStanding[]
+  hunt_week: string
+  hunt: HuntStanding[]
+}
+
 export type AuthConfig = {
   login_required: boolean
   authority: string | null
@@ -167,6 +222,16 @@ export const getScores = () => get<GameScores>('/scores')
 
 export const getTeam = () => get<Team | null>('/team')
 export const saveTeam = (team: Team) => request<Team>('/team', team)
+
+/** The week's hunt first, then the player's own. */
+export const getHunts = () => get<Hunt[]>('/hunts')
+export const getHunt = (id: number) => get<Hunt>(`/hunts/${id}`)
+export const startHunt = () => request<Hunt>('/hunts', {})
+export const makeHuntMove = (id: number, move: HuntMove) =>
+  request<Hunt>(`/hunts/${id}/moves`, move)
+export const getHuntSite = (siteId: number) => get<HuntSite>(`/hunts/sites/${siteId}`)
+
+export const getLeaderboard = () => get<Leaderboard>('/leaderboard')
 
 export const getReplayOptions = () => get<ReplayOptions>('/replays/options')
 export const getStartingPool = (week: string) => get<ReplayPool>(`/replays/pool?start=${week}`)

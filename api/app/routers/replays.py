@@ -60,7 +60,7 @@ def list_replays(session: SessionDep, user: UserDep) -> list[ReplayOut]:
     query = (
         select(Replay).where(Replay.player_sub == user.sub).order_by(Replay.id.desc())
     )
-    return [_describe(session, replay) for replay in session.scalars(query)]
+    return [describe(session, replay) for replay in session.scalars(query)]
 
 
 @router.post("", status_code=201)
@@ -72,12 +72,12 @@ def start_replay(body: ReplayStart, session: SessionDep, user: UserDep) -> Repla
     except replays.RuleError as error:
         raise HTTPException(422, str(error)) from error
     session.commit()
-    return _describe(session, replay)
+    return describe(session, replay)
 
 
 @router.get("/{replay_id}")
 def get_replay(replay_id: int, session: SessionDep, user: UserDep) -> ReplayOut:
-    return _describe(session, _own(session, replay_id, user))
+    return describe(session, _own(session, replay_id, user))
 
 
 @router.get("/{replay_id}/pool")
@@ -119,7 +119,7 @@ def play_turn(
     except replays.RuleError as error:
         raise HTTPException(422, str(error)) from error
     session.commit()
-    return _describe(session, replay)
+    return describe(session, replay)
 
 
 def _own(session: Session, replay_id: int, user: User, lock: bool = False) -> Replay:
@@ -143,7 +143,7 @@ def _scores(points: dict[int, float]) -> list[SiteScore]:
     return [SiteScore(site_id=site, points=value) for site, value in points.items()]
 
 
-def _describe(session: Session, replay: Replay) -> ReplayOut:
+def describe(session: Session, replay: Replay) -> ReplayOut:
     picks: dict[int, list[int]] = {}
     for turn, site_id in session.execute(
         select(ReplayPick.turn, ReplayPick.site_id)

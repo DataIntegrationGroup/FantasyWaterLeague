@@ -74,6 +74,36 @@ const SEASON = {
   history: [{ turn: 1, start: '2026-08-10T17:00:00-06:00' }],
 }
 
+const WEEKLY_HUNT = {
+  id: 4,
+  week: '2026-12-14',
+  points: 15,
+  total_clues: 5,
+  penalty: 5,
+  finished: false,
+  clues: [
+    { text: 'Find a well.', status: 'solved', points: 15, guesses: [], hint: null },
+    { text: 'Find a stream gauge.', status: 'open', points: 20, guesses: [], hint: null },
+  ],
+}
+
+const LEADERBOARD = {
+  min_season_weeks: 5,
+  seasons: [
+    {
+      rank: 1,
+      team: { name: 'River Otters', color: 'juniper', emblem: 'fish' },
+      is_you: true,
+      points: 61.18,
+      first_week: '2026-06-01',
+      weeks: 10,
+    },
+    { rank: 2, team: null, is_you: false, points: 40, first_week: '2026-06-08', weeks: 5 },
+  ],
+  hunt_week: '2026-12-14',
+  hunt: [],
+}
+
 function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays: object[] = []) {
   vi.stubGlobal(
     'fetch',
@@ -96,7 +126,11 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays
                   ? replays
                   : url.endsWith('/team')
                     ? null
-                    : { status: 'ok' }
+                    : url.endsWith('/hunts')
+                      ? [WEEKLY_HUNT]
+                      : url.endsWith('/leaderboard')
+                        ? LEADERBOARD
+                        : { status: 'ok' }
       return { ok: true, json: async () => body }
     }),
   )
@@ -226,5 +260,24 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clayton' }))
     expect(await screen.findByText('0.14 in')).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'trace' })).toBeInTheDocument()
+  })
+
+  it('shows the leaderboard, and where to join it', async () => {
+    stubApi([EMBUDO])
+    renderApp('/leaderboard')
+
+    expect(await screen.findByText('River Otters')).toBeTruthy()
+    expect(screen.getByText('61.2')).toBeTruthy()
+    expect(screen.getByText('10 weeks from Jun 1, 2026')).toBeTruthy()
+    expect(screen.getByText('Unnamed team')).toBeTruthy()
+    expect(screen.getByText('Be the first').getAttribute('href')).toBe('/hunt')
+  })
+
+  it('leads back to the hunt being played', async () => {
+    stubApi([EMBUDO])
+    renderApp('/')
+
+    expect(await screen.findByText("You're on clue 2 of 5, with 15 points.")).toBeTruthy()
+    expect(screen.getByText('Keep hunting').getAttribute('href')).toBe('/hunt/4')
   })
 })

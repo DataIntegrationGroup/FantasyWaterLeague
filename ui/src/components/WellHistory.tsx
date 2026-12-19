@@ -31,7 +31,7 @@ export function WellHistory({ siteId }: { siteId: number }) {
         <a className="underline" href="https://weaver.newmexicowaterdata.org/">
           Weaver
         </a>
-        . They don't count toward points.
+        . They don't count in a season.
       </p>
     </section>
   )

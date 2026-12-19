@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { getReplays, getScores, type Replay, type SiteFeature } from '@/api/client'
 import { useAppShell } from '@/components/app-shell'
+import { HuntBanner } from '@/components/hunt/HuntBanner'
+import { LeaderboardSection } from '@/components/leaderboard/LeaderboardSection'
 import { StaffGage } from '@/components/replay/StaffGage'
 import { SiteIcon } from '@/components/SiteIcon'
 import { TeamBadge } from '@/components/team/TeamBadge'
@@ -77,10 +79,12 @@ export function HomePage({ sites, onSelectSite }: Props) {
           <AlertDescription>Could not load your seasons.</AlertDescription>
         </Alert>
       )}
+      <HuntBanner />
       <div className="grid gap-10 lg:grid-cols-2">
         {isNew ? <HowToPlay /> : replays.isSuccess && <Seasons replays={replays.data} />}
         <Rising sites={sites} onSelect={onSelectSite} />
       </div>
+      <LeaderboardSection rows={5} />
       <TeamEditor team={team} named={named} open={editing} onClose={() => setEditing(false)} />
     </div>
   )

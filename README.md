@@ -133,6 +133,16 @@ Each week also offers six bets: will a site earn more or fewer points than its l
 player may take three. A right call earns 10 points and a wrong one costs nothing. The
 rules are in `api/app/replays.py`.
 
+A scavenger hunt, at `/hunt`, is five clues about real sites, solved by finding one that fits
+on the map. A clue is worth 20 points, less 5 for each wrong answer or hint. Everyone gets the
+same hunt each week, starting Monday at 5 PM, and players can make more of their own. The
+clues come from site locations, the past weeks and `wells.csv`, which holds how long each well
+has been measured and how its water moved. To refresh it from Weaver, run
+`python -m app.wells` in `api/`.
+
+The leaderboard, at `/leaderboard`, ranks each player's best season of five weeks or more by
+its average week, and everyone's score in the week's hunt. Players appear by team name only.
+
 The past weeks are in `api/app/data/`: `history.csv` for what was measured and
 `forecasts.csv` for what was forecast, one row per site and week. The ingest worker copies
 them into the database. To add weeks, extend `WEEKS` in `api/app/history.py` and run
