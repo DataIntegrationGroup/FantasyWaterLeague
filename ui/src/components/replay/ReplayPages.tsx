@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Navigate, Route, Routes } from 'react-router'
-import { getAllSites, getReplays } from '@/api/client'
+import { Route, Routes } from 'react-router'
+import { getAllSites } from '@/api/client'
 import { NewReplay } from '@/components/replay/NewReplay'
 import { ReplayGame } from '@/components/replay/ReplayGame'
+import { TeamPage } from '@/components/replay/TeamPage'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -21,19 +22,11 @@ export function ReplayPages() {
       )}
       {catalog.isSuccess && (
         <Routes>
-          <Route index element={<Resume />} />
+          <Route index element={<TeamPage />} />
           <Route path="new" element={<NewReplay sites={sites} />} />
           <Route path=":id" element={<ReplayGame sites={sites} />} />
         </Routes>
       )}
     </div>
   )
-}
-
-/** Goes to the season being played or, without one, to a new one. */
-function Resume() {
-  const replays = useQuery({ queryKey: ['replays'], queryFn: getReplays })
-  if (replays.isPending) return <Skeleton aria-label="Loading" className="h-64" />
-  const current = replays.data?.find((replay) => replay.turn < replay.turns)
-  return <Navigate replace to={current ? `/replay/${current.id}` : '/replay/new'} />
 }

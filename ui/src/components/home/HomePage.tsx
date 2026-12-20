@@ -1,235 +1,289 @@
 import { useQuery } from '@tanstack/react-query'
-import { PencilIcon, TrophyIcon } from 'lucide-react'
-import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { getReplays, getScores, type Replay, type SiteFeature } from '@/api/client'
-import { useAppShell } from '@/components/app-shell'
-import { HuntBanner } from '@/components/hunt/HuntBanner'
-import { LeaderboardSection } from '@/components/leaderboard/LeaderboardSection'
-import { StaffGage } from '@/components/replay/StaffGage'
+import { getReplays, type SiteFeature, type SiteType, type SourceName } from '@/api/client'
+import { FloodDemo } from '@/components/home/FloodDemo'
+import { RisingNow } from '@/components/home/RisingNow'
 import { SiteIcon } from '@/components/SiteIcon'
-import { TeamBadge } from '@/components/team/TeamBadge'
-import { TeamEditor } from '@/components/team/TeamEditor'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { formatDay, formatTime } from '@/sites'
-import { useTeam } from '@/team'
-
-const RISERS = 6
+import { ALL_TYPES, SITE_TYPES } from '@/sites'
 
 type Props = { sites: SiteFeature[]; onSelectSite: (siteId: number) => void }
 
+/** What the league is, for someone who has never heard of it. */
 export function HomePage({ sites, onSelectSite }: Props) {
-  const { team, named, ready } = useTeam()
-  const [editing, setEditing] = useState(false)
-  const replays = useQuery({ queryKey: ['replays'], queryFn: getReplays })
-  const current = replays.data?.find((replay) => replay.turn < replay.turns)
-  const isNew = replays.data?.length === 0
-
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 p-4 sm:py-6">
-      <section className="flex items-stretch justify-between gap-6 rounded-xl bg-(--team) p-5 text-white sm:p-8">
-        <div className="flex min-w-0 flex-col justify-between gap-8">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <TeamBadge team={team} className="size-14 bg-white/15 sm:size-20" />
-            <div className="min-w-0">
-              <h2 className="font-heading text-3xl leading-tight font-semibold text-balance sm:text-5xl">
-                {team.name}
-              </h2>
-              {ready && (
-                <button
-                  type="button"
-                  className="flex items-center gap-1.5 text-sm underline-offset-4 hover:underline"
-                  onClick={() => setEditing(true)}
-                >
-                  <PencilIcon aria-hidden="true" className="size-3.5" />
-                  {named ? 'Edit team' : 'Name your team'}
-                </button>
-              )}
-            </div>
-          </div>
-          {replays.isPending ? (
-            <Skeleton className="h-20 w-56 bg-white/20" />
-          ) : (
-            <div className="flex flex-col items-start gap-3">
-              <p className="max-w-md text-lg text-balance">
-                {current
-                  ? `${current.points.toFixed(1)} points after ${current.turn} of ${current.turns} weeks. Week ${current.turn + 1} is yours to set up.`
-                  : isNew
-                    ? 'Pick streams, wells and rain gauges from a past New Mexico summer. You score when the water rises.'
-                    : 'Your last season is done. There are more summers to play.'}
-              </p>
-              <Button
-                size="lg"
-                className="bg-white text-neutral-900 hover:bg-white/90"
-                nativeButton={false}
-                render={<Link to={current ? `/replay/${current.id}` : '/replay/new'} />}
-              >
-                {current ? `Set up week ${current.turn + 1}` : 'Start a season'}
-              </Button>
-            </div>
-          )}
-        </div>
-        {current && <StaffGage points={current.points} className="hidden w-24 sm:block" />}
-      </section>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-16 p-4 pb-16 sm:py-6 sm:pb-20">
+      <Hero />
 
-      {replays.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>Could not load your seasons.</AlertDescription>
-        </Alert>
-      )}
-      <HuntBanner />
-      <div className="grid gap-10 lg:grid-cols-2">
-        {isNew ? <HowToPlay /> : replays.isSuccess && <Seasons replays={replays.data} />}
-        <Rising sites={sites} onSelect={onSelectSite} />
+      <Part
+        title="Your players are real places"
+        intro="You build a lineup of twelve monitoring sites around New Mexico. They score when there's more water than when the week began."
+      >
+        <ul className="grid gap-8 sm:grid-cols-3">
+          {ALL_TYPES.map((type) => (
+            <Player key={type} type={type} sites={sites} />
+          ))}
+        </ul>
+      </Part>
+
+      <Part
+        title="How a week goes"
+        intro="You play past summers, so a week that took five days to happen takes a few minutes to play. A season is up to ten of them."
+        more={<More to="/help">Read the rules</More>}
+      >
+        <ol className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map(([title, text], index) => (
+            <li key={title} className="flex flex-col gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--team) text-sm font-semibold text-white">
+                {index + 1}
+              </span>
+              <p className="font-medium">{title}</p>
+              <p className="text-sm text-muted-foreground">{text}</p>
+            </li>
+          ))}
+        </ol>
+      </Part>
+
+      <Part title="More than one way in" intro="None of these need a season, or any practice.">
+        <ul className="grid gap-x-10 sm:grid-cols-2">
+          {WAYS.map(({ to, title, text }) => (
+            <li key={to} className="border-t py-4">
+              <Link to={to} className="font-medium text-primary underline underline-offset-4">
+                {title}
+              </Link>
+              <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+            </li>
+          ))}
+        </ul>
+      </Part>
+
+      <div className="grid gap-x-10 gap-y-16 lg:grid-cols-2">
+        <Part
+          title="The readings are real"
+          intro="Every score comes from a measurement somebody took. The league collects new ones from these people and agencies every hour."
+        >
+          <dl className="flex flex-col">
+            {SOURCES.map(({ source, name, text }) => (
+              <div key={source} className="border-t py-3">
+                <dt className="flex justify-between gap-3 font-medium">
+                  {name}
+                  <Count sites={sites.filter((site) => site.properties.source === source)} />
+                </dt>
+                <dd className="text-sm text-muted-foreground">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </Part>
+        <RisingNow sites={sites} onSelect={onSelectSite} />
       </div>
-      <LeaderboardSection rows={5} />
-      <TeamEditor team={team} named={named} open={editing} onClose={() => setEditing(false)} />
+
+      <Part
+        title="Why make a game of it?"
+        intro="Water data mostly sits in tables that few people open. A game gives you a reason to look, and to wonder why one creek jumped a foot in an afternoon. It also shows what the Data Services team builds: the league runs on tools and open standards that the team already uses, or is trying out, for its other work."
+        more={<More to="/engineering">See how it all fits together</More>}
+      >
+        <div>
+          <div className="hidden grid-cols-2 gap-x-10 pb-2 text-sm text-muted-foreground sm:grid">
+            <p>When you do this</p>
+            <p>this makes it work</p>
+          </div>
+          <dl>
+            {UNDERNEATH.map(({ act, to, tool, text }) => (
+              <div key={tool} className="grid gap-x-10 gap-y-1 border-t py-4 sm:grid-cols-2">
+                <dt>
+                  <Link to={to} className="font-medium text-primary underline underline-offset-4">
+                    {act}
+                  </Link>
+                </dt>
+                <dd>
+                  <span className="font-medium">{tool}</span>
+                  <span className="block text-sm text-muted-foreground">{text}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </Part>
     </div>
   )
 }
 
-function HowToPlay() {
-  const steps = [
-    ['Set your lineup', 'Twelve sites: six streams, three wells and three rain gauges.'],
-    ['Place your bets', 'Call whether a few sites will beat their number. It never costs points.'],
-    ['Watch the week', 'Five days of real readings play back in about fifteen seconds.'],
-    ['See who scored', 'Trade up to two sites, then do it again.'],
-  ]
+function Hero() {
+  const replays = useQuery({ queryKey: ['replays'], queryFn: getReplays })
+  const current = replays.data?.find((replay) => replay.turn < replay.turns)
   return (
-    <section className="flex min-w-0 flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-heading text-xl font-semibold">How a week goes</h3>
-        <Link to="/help" className="text-sm text-primary underline underline-offset-4">
-          Read the rules
-        </Link>
+    <section className="grid items-center gap-8 rounded-xl bg-(--team) p-5 text-white sm:p-8 lg:grid-cols-[1fr_minmax(0,26rem)] lg:gap-10">
+      <div className="flex flex-col items-start gap-5">
+        <h2 className="font-heading text-4xl leading-[1.1] font-semibold text-balance sm:text-5xl">
+          Fantasy football, but the players are rivers
+        </h2>
+        <p className="max-w-prose text-lg">
+          Fantasy Water League is a game played with New Mexico's real water measurements. Pick
+          streams, wells and rain gauges, and score when their water rises.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            size="lg"
+            className="bg-white text-neutral-900 hover:bg-white/90"
+            nativeButton={false}
+            render={<Link to={current ? `/replay/${current.id}` : '/replay/new'} />}
+          >
+            {current ? `Set up week ${current.turn + 1}` : 'Start a season'}
+          </Button>
+          <Button
+            size="lg"
+            variant="ghost"
+            className="text-white hover:bg-white/15 hover:text-white dark:hover:bg-white/15"
+            nativeButton={false}
+            render={<Link to="/help" />}
+          >
+            How to play
+          </Button>
+        </div>
       </div>
-      <ol className="flex flex-col gap-4">
-        {steps.map(([title, text], index) => (
-          <li key={title} className="flex gap-3">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--team) text-sm font-semibold text-white">
-              {index + 1}
-            </span>
-            <div>
-              <p className="font-medium">{title}</p>
-              <p className="text-sm text-muted-foreground">{text}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
+      <FloodDemo />
     </section>
   )
 }
 
-function Seasons({ replays }: { replays: Replay[] }) {
-  // Seasons differ in length, so they compare by the week.
-  const average = (replay: Replay) => replay.points / replay.turn
-  const finished = replays.filter((replay) => replay.turn === replay.turns)
-  const best = finished.length > 1 ? Math.max(...finished.map(average)) : null
+const SCORING: Record<SiteType, { many: string; text: string }> = {
+  stream_gauge: {
+    many: 'stream gauges',
+    text: 'A point for each percent the stream rises. Pick six. They can be quiet for weeks, then jump in a storm.',
+  },
+  groundwater_well: {
+    many: 'wells',
+    text: 'A point for each percent the water gets closer to the surface. Pick three of the ones that report by themselves. The rest, measured by hand, turn up in hunts.',
+  },
+  rain_gauge: {
+    many: 'rain gauges',
+    text: 'Ten points an inch, added up all week. Pick three, and hope for the monsoon.',
+  },
+}
+
+function Player({ type, sites }: { type: SiteType; sites: SiteFeature[] }) {
+  const count = sites.filter((site) => site.properties.site_type === type).length
+  const { many, text } = SCORING[type]
   return (
-    <section className="flex min-w-0 flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-heading text-xl font-semibold">Your seasons</h3>
-        <Link to="/replay/new" className="text-sm text-primary underline underline-offset-4">
-          Start another
-        </Link>
+    <li className="flex flex-col gap-2">
+      <SiteIcon type={type} className="size-12" />
+      <p className="font-heading text-xl font-semibold">
+        {count > 0 ? `${count} ${many}` : SITE_TYPES[type].label}
+      </p>
+      <p className="text-sm text-muted-foreground">{text}</p>
+    </li>
+  )
+}
+
+const STEPS = [
+  ['Set your lineup', 'Six streams, three wells, three rain gauges. Later on, trade up to two.'],
+  ['Place your bets', 'Call whether a few sites will beat their number. It never costs points.'],
+  ['Watch the week', 'Five days of real readings play back in about fifteen seconds.'],
+  ['See who scored', 'Find out which sites came through, then set up the next week.'],
+]
+
+const WAYS = [
+  {
+    to: '/hunt',
+    title: 'Go on a scavenger hunt',
+    text: 'Five clues about real sites, solved on the map. Everyone gets the same ones each week.',
+  },
+  {
+    to: '/wells',
+    title: 'Watch a well over the years',
+    text: 'Decades of hand measurements, played back as the water table rises and falls.',
+  },
+  {
+    to: '/sites',
+    title: 'Look around the map',
+    text: 'Every site in the league, with its newest readings and how it would be scoring now.',
+  },
+  {
+    to: '/leaderboard',
+    title: 'See who is ahead',
+    text: "The best seasons so far, and the scores in this week's hunt.",
+  },
+]
+
+const SOURCES: { source: SourceName; name: string; text: string }[] = [
+  {
+    source: 'usgs',
+    name: 'U.S. Geological Survey',
+    text: 'Automatic gauges on streams, wells and rain, read as often as every five minutes.',
+  },
+  {
+    source: 'ocotillo',
+    name: 'New Mexico Bureau of Geology',
+    text: "The Bureau's own wells, which its staff measure by hand.",
+  },
+  {
+    source: 'cocorahs',
+    name: 'CoCoRaHS volunteers',
+    text: 'People who check a rain gauge at home each morning and send in the number.',
+  },
+  {
+    source: 'nws',
+    name: 'National Weather Service',
+    text: 'Hourly rain from stations at airports.',
+  },
+]
+
+const UNDERNEATH = [
+  {
+    act: 'Search for a site to pick',
+    to: '/replay/new',
+    tool: 'OGC API Records',
+    text: 'One standard way to search a catalog by words, place and time. Other mapping tools can search ours the same way.',
+  },
+  {
+    act: "Open a past week's data",
+    to: '/data',
+    tool: 'STAC and GeoParquet',
+    text: 'A public list of files, in a format that maps and notebooks can open straight from the web.',
+  },
+  {
+    act: "See a well's long history",
+    to: '/wells',
+    tool: 'Ocotillo and Weaver',
+    text: "The Bureau's own data services, which bring measurements from many agencies together.",
+  },
+  {
+    act: 'Check where it all runs',
+    to: '/engineering#running',
+    tool: 'Terraform',
+    text: 'The cloud setup written down as code, so it can be reviewed and built again from scratch.',
+  },
+]
+
+function Count({ sites }: { sites: SiteFeature[] }) {
+  if (sites.length === 0) return null
+  return (
+    <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
+      {sites.length} sites
+    </span>
+  )
+}
+
+type PartProps = { title: string; intro: string; more?: ReactNode; children: ReactNode }
+
+function Part({ title, intro, more, children }: PartProps) {
+  return (
+    <section className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <h3 className="font-heading text-2xl font-semibold sm:text-3xl">{title}</h3>
+        <p className="max-w-prose text-muted-foreground">{intro}</p>
       </div>
-      <ul className="flex flex-col">
-        {replays.map((replay) => {
-          const done = replay.turn === replay.turns
-          return (
-            <li key={replay.id} className="border-b last:border-0">
-              <Link
-                to={`/replay/${replay.id}`}
-                className="-mx-2 flex items-center gap-3 rounded-md px-2 py-3 hover:bg-muted"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 font-medium">
-                    {formatDay(replay.history[0].start)}
-                    {done && average(replay) === best && (
-                      <TrophyIcon
-                        role="img"
-                        aria-label="Your best season"
-                        className="size-4 text-secondary"
-                      />
-                    )}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {done
-                      ? `${replay.turns} weeks, finished`
-                      : `Week ${replay.turn} of ${replay.turns}`}
-                  </p>
-                </div>
-                <div className="text-right tabular-nums">
-                  <p className="font-heading text-lg font-semibold">{replay.points.toFixed(1)}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {average(replay).toFixed(1)} a week
-                  </p>
-                </div>
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+      {children}
+      {more}
     </section>
   )
 }
 
-/** The live week's best sites so far. */
-function Rising({ sites, onSelect }: { sites: SiteFeature[]; onSelect: (siteId: number) => void }) {
-  const { openPanel } = useAppShell()
-  const live = useQuery({ queryKey: ['scores'], queryFn: getScores, refetchInterval: 10 * 60_000 })
-  const byId = new Map(sites.map(({ id, properties }) => [id, properties]))
-  const top = (live.data?.scores ?? [])
-    .filter(({ site_id, points }) => points > 0 && byId.has(site_id))
-    .sort((a, b) => b.points - a.points)
-    .slice(0, RISERS)
+function More({ to, children }: { to: string; children: string }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-heading text-xl font-semibold">Rising right now</h3>
-        <Link to="/sites" className="text-sm text-primary underline underline-offset-4">
-          Open the map
-        </Link>
-      </div>
-      {live.isPending && <Skeleton className="h-64" />}
-      {live.isError && (
-        <p className="text-sm text-muted-foreground">Could not load this week's readings.</p>
-      )}
-      {live.isSuccess && (
-        <>
-          <p className="text-sm text-muted-foreground">
-            {top.length
-              ? `What sites would have scored since ${formatTime(live.data.start)}.`
-              : 'Nothing has risen yet this week.'}
-          </p>
-          <ol className="flex flex-col">
-            {top.map(({ site_id, points }) => {
-              const site = byId.get(site_id)
-              if (!site) return null
-              return (
-                <li key={site_id} className="border-b last:border-0">
-                  <Link
-                    to="/sites"
-                    className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2 hover:bg-muted"
-                    onClick={() => {
-                      onSelect(site_id)
-                      openPanel()
-                    }}
-                  >
-                    <SiteIcon type={site.site_type} />
-                    <span className="min-w-0 flex-1 truncate">{site.name}</span>
-                    <span className="font-heading text-lg font-semibold tabular-nums">
-                      {points.toFixed(1)}
-                    </span>
-                  </Link>
-                </li>
-              )
-            })}
-          </ol>
-        </>
-      )}
-    </section>
+    <Link to={to} className="self-start text-primary underline underline-offset-4">
+      {children}
+    </Link>
   )
 }
