@@ -1,7 +1,7 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, Route, Routes, useSearchParams } from 'react-router'
-import { getCollections, getItems, itemsUrl, type StacItem } from '@/api/stac'
+import { FILES_PER_PAGE, type FileRecord, fileSearchPath, findFiles } from '@/api/records'
 import { DataFile } from '@/components/data/DataFile'
 import { RequestLine } from '@/components/data/RequestLine'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { formatDay } from '@/sites'
 
-/** Everything under /data: the league's STAC catalog. */
+/** Everything under /data: a search of the league's records, and the files they lead to. */
 export function DataPages() {
   return (
     <Routes>
@@ -22,11 +22,23 @@ export function DataPages() {
   )
 }
 
+const KINDS = {
+  games: {
+    label: 'Games',
+    about: 'One past week each: what every site measured, and the points it earned.',
+    none: 'No games match.',
+  },
+  seasons: {
+    label: 'Seasons',
+    about: 'One finished season each: its lineups, points and bets, but not whose it was.',
+    none: 'No finished seasons match. For now, new ones are added by hand.',
+  },
+}
+type Kind = keyof typeof KINDS
+
 function Catalog() {
-  const collections = useQuery({ queryKey: ['stac', 'collections'], queryFn: getCollections })
   const [params, setParams] = useSearchParams()
-  const chosen =
-    collections.data?.find(({ id }) => id === params.get('collection')) ?? collections.data?.[0]
+  const kind: Kind = params.get('collection') === 'seasons' ? 'seasons' : 'games'
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-4 sm:py-6">
@@ -37,58 +49,62 @@ function Catalog() {
           spreadsheet, a map or a notebook.
         </p>
       </section>
-      {collections.isPending && <Skeleton aria-label="Loading the catalog" className="h-64" />}
-      {collections.isError && (
-        <Problem onRetry={collections.refetch}>Could not reach the catalog.</Problem>
-      )}
-      {collections.isSuccess && !chosen && <p>The catalog is empty.</p>}
-      {collections.isSuccess && chosen && (
-        <section className="flex flex-col gap-5">
-          <div className="flex flex-col gap-3">
-            {collections.data.length > 1 ? (
-              <ToggleGroup
-                aria-label="Kind of data"
-                variant="outline"
-                value={[chosen.id]}
-                onValueChange={([id]) => {
-                  if (id) setParams({ collection: id }, { replace: true })
-                }}
-              >
-                {collections.data.map(({ id, title }) => (
-                  <ToggleGroupItem key={id} value={id}>
-                    {title}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            ) : (
-              <h3 className="font-heading text-xl font-semibold">{chosen.title}</h3>
-            )}
-            <p className="max-w-prose text-sm text-muted-foreground">{chosen.description}</p>
-          </div>
-          <Files key={chosen.id} collection={chosen.id} />
-        </section>
-      )}
+      <section className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
+          <ToggleGroup
+            aria-label="Kind of data"
+            variant="outline"
+            value={[kind]}
+            onValueChange={([id]) => {
+              if (id) setParams({ collection: id }, { replace: true })
+            }}
+          >
+            {Object.entries(KINDS).map(([id, { label }]) => (
+              <ToggleGroupItem key={id} value={id}>
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <p className="max-w-prose text-sm text-muted-foreground">{KINDS[kind].about}</p>
+        </div>
+        <Files key={kind} kind={kind} />
+      </section>
     </div>
   )
 }
 
-function Files({ collection }: { collection: string }) {
+function Files({ kind }: { kind: Kind }) {
+  const [text, setText] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const backwards = from !== '' && to !== '' && from > to
-  const url = itemsUrl(collection, from, to)
+  const path = fileSearchPath(kind, text, from, to)
   const pages = useInfiniteQuery({
-    queryKey: ['stac', 'items', url],
-    queryFn: ({ pageParam }) => getItems(pageParam),
-    initialPageParam: url,
-    getNextPageParam: (page) => page.links.find(({ rel }) => rel === 'next')?.href,
+    queryKey: ['records', path],
+    queryFn: ({ pageParam }) => findFiles(path, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => {
+      const seen = all.length * FILES_PER_PAGE
+      return seen < last.numberMatched ? seen : undefined
+    },
     enabled: !backwards,
+    placeholderData: keepPreviousData,
   })
-  const items = pages.data?.pages.flatMap((page) => page.features) ?? []
+  const files = pages.data?.pages.flatMap((page) => page.features) ?? []
 
   return (
     <>
       <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-48 flex-1 flex-col gap-1.5">
+          <Label htmlFor="data-search">Search</Label>
+          <Input
+            id="data-search"
+            type="search"
+            placeholder="July 6, or streamflow"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
         <DateField id="data-from" label="From" value={from} onChange={setFrom} />
         <DateField id="data-to" label="To" value={to} onChange={setTo} />
         {(from || to) && (
@@ -107,18 +123,16 @@ function Files({ collection }: { collection: string }) {
         <p role="status">The first date is after the second. Change one to see files.</p>
       ) : (
         <>
-          <RequestLine url={url} />
+          <RequestLine url={path} api="OGC Records" />
           {pages.isPending && <Skeleton aria-label="Loading files" className="h-64" />}
           {pages.isError && (
             <Problem onRetry={pages.refetch}>Could not load the list of files.</Problem>
           )}
-          {pages.isSuccess && items.length === 0 && (
-            <p role="status">Nothing was played between those dates.</p>
-          )}
+          {pages.isSuccess && files.length === 0 && <p role="status">{KINDS[kind].none}</p>}
           <ul className="flex flex-col">
-            {items.map((item) => (
-              <li key={item.id} className="border-b last:border-0">
-                <FileLink item={item} />
+            {files.map((file) => (
+              <li key={file.id} className="border-b last:border-0">
+                <FileLink file={file} />
               </li>
             ))}
           </ul>
@@ -138,21 +152,23 @@ function Files({ collection }: { collection: string }) {
   )
 }
 
-function FileLink({ item }: { item: StacItem }) {
-  const { title, start_datetime, end_datetime, 'table:row_count': rows } = item.properties
+function FileLink({ file }: { file: FileRecord }) {
+  const [start, end] = file.time?.interval ?? []
   return (
     <Link
-      to={`/data/${item.collection}/${item.id}`}
+      to={`/data/${file.collection}/${file.id}`}
       className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-3 hover:bg-muted"
     >
       <span className="min-w-0">
-        <span className="block truncate font-medium">{title}</span>
-        <span className="block text-sm text-muted-foreground">
-          {formatDay(start_datetime)} to {formatDay(end_datetime)}
-        </span>
+        <span className="block truncate font-medium">{file.properties.title}</span>
+        {start && end && (
+          <span className="block text-sm text-muted-foreground">
+            {formatDay(start)} to {formatDay(end)}
+          </span>
+        )}
       </span>
-      <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
-        {rows.toLocaleString()} rows
+      <span className="shrink-0 text-sm text-muted-foreground">
+        {file.properties.formats.map(({ name }) => name).join(', ')}
       </span>
     </Link>
   )

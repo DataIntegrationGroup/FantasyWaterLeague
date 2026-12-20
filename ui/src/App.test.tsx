@@ -104,6 +104,19 @@ const LEADERBOARD = {
   hunt: [],
 }
 
+const RECORD = {
+  id: 'usgs-USGS-1-stream_gauge',
+  time: { interval: ['2007-10-01', '..'] },
+  properties: {
+    title: 'Rio Grande at Embudo',
+    description: 'Stream gauge 20 miles from Taos, New Mexico.',
+    provider: 'U.S. Geological Survey',
+    parameter: 'Gage height',
+    unit: 'ft',
+  },
+  links: [{ rel: 'about', href: 'https://example.org/embudo' }],
+}
+
 function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays: object[] = []) {
   vi.stubGlobal(
     'fetch',
@@ -111,7 +124,7 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays
       if (init?.method === 'POST') return { ok: true, json: async () => JSON.parse(`${init.body}`) }
       const body = url.includes('/observations')
         ? observations
-        : url.endsWith('/sites')
+        : /\/sites(\?|$)/.test(url)
           ? { type: 'FeatureCollection', features: sites }
           : url.endsWith('/history')
             ? {
@@ -122,19 +135,21 @@ function stubApi(sites: SiteFeature[], observations: Observation[] = [], replays
                   { measured_at: '2026-11-06T17:50:00Z', depth: 129.72 },
                 ],
               }
-            : url.endsWith('/outlook')
-              ? outlookOf(url)
-              : url.endsWith('/scores')
-                ? { start: GAME_START, end: GAME_START, scores: [{ site_id: 1, points: 12.5 }] }
-                : url.endsWith('/replays')
-                  ? replays
-                  : url.endsWith('/team')
-                    ? null
-                    : url.endsWith('/hunts')
-                      ? [WEEKLY_HUNT]
-                      : url.endsWith('/leaderboard')
-                        ? LEADERBOARD
-                        : { status: 'ok' }
+            : url.startsWith('/ogcapi/')
+              ? RECORD
+              : url.endsWith('/outlook')
+                ? outlookOf(url)
+                : url.endsWith('/scores')
+                  ? { start: GAME_START, end: GAME_START, scores: [{ site_id: 1, points: 12.5 }] }
+                  : url.endsWith('/replays')
+                    ? replays
+                    : url.endsWith('/team')
+                      ? null
+                      : url.endsWith('/hunts')
+                        ? [WEEKLY_HUNT]
+                        : url.endsWith('/leaderboard')
+                          ? LEADERBOARD
+                          : { status: 'ok' }
       return { ok: true, json: async () => body }
     }),
   )
@@ -172,14 +187,26 @@ describe('App', () => {
     expect(await screen.findByText('Could not load the sites.')).toBeInTheDocument()
   })
 
-  it('greets a new player and names their team', async () => {
-    stubApi([EMBUDO])
+  it('explains the league to someone new', async () => {
+    stubApi([EMBUDO, MG030])
     renderApp('/')
+    expect(await screen.findByText('1 stream gauges')).toBeInTheDocument()
+    expect(screen.getByText('How a week goes')).toBeInTheDocument()
+    expect(screen.getByText('Why make a game of it?')).toBeInTheDocument()
+    expect(screen.queryByText('Leaderboard', { selector: 'h2' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start a season' })).toHaveAttribute(
+      'href',
+      '/replay/new',
+    )
+  })
+
+  it('names a new team', async () => {
+    stubApi([EMBUDO])
+    renderApp('/replay')
     expect(await screen.findByRole('button', { name: 'Start a season' })).toHaveAttribute(
       'href',
       '/replay/new',
     )
-    expect(screen.getByText('How a week goes')).toBeInTheDocument()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Name your team' }))
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Mud Puppies' } })
@@ -242,6 +269,12 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rio Grande at Embudo' }))
     expect(await screen.findByText('12.50 points')).toBeInTheDocument()
     expect(screen.getByText(/Dec 14, 2026, 5:00 PM/)).toBeInTheDocument()
+    expect(await screen.findByText('U.S. Geological Survey')).toBeInTheDocument()
+    expect(screen.getByText('Oct 1, 2007')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open at the source' })).toHaveAttribute(
+      'href',
+      'https://example.org/embudo',
+    )
     expect(screen.getByRole('img', { name: 'Gage height chart, now 4.50 ft' })).toBeInTheDocument()
 
     fireEvent.change(search, { target: { value: 'mg-0' } })
@@ -279,7 +312,7 @@ describe('App', () => {
 
   it('leads back to the hunt being played', async () => {
     stubApi([EMBUDO])
-    renderApp('/')
+    renderApp('/replay')
 
     expect(await screen.findByText("You're on clue 2 of 5, with 15 points.")).toBeTruthy()
     expect(screen.getByText('Keep hunting').getAttribute('href')).toBe('/hunt/4')

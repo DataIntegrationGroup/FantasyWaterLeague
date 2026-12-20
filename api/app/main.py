@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from posthog.integrations.asgi import PosthogASGIMiddleware
 
 from app.auth import check_auth_configuration, current_user
+from app.ogcapi import mount_ogcapi
 from app.observability import get_posthog
 from app.routers import (
     auth,
@@ -38,6 +39,8 @@ def create_app() -> FastAPI:
         app.include_router(
             module.router, prefix="/api/v1", dependencies=[Depends(current_user)]
         )
+    # Open to anyone, like the STAC API. It only has what is public already.
+    mount_ogcapi(app, settings.ogcapi_url)
     return app
 
 

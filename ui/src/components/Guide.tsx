@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
+import { useLocation } from 'react-router'
 
 type GuideProps = {
   title: string
@@ -10,6 +11,11 @@ type GuideProps = {
 
 /** A long page to read, with links to its sections. */
 export function Guide({ title, intro, contents, children }: GuideProps) {
+  // A link from another page can name a section, which wasn't there for the browser to find.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.()
+  }, [hash])
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-14 p-4 pb-16 sm:py-6 sm:pb-20">
       <header className="flex flex-col gap-4">

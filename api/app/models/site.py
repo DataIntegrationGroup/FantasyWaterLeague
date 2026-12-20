@@ -1,3 +1,4 @@
+from datetime import date
 from enum import StrEnum
 
 from geoalchemy2 import Geometry, WKBElement
@@ -52,6 +53,8 @@ class Site(TimestampMixin, Base):
     )
     unit: Mapped[str]
     url: Mapped[str]
+    # When the source began the series the game reads. None if it does not say.
+    measured_since: Mapped[date | None]
     # False once the source stops listing the site. Rows are never deleted, so old
     # games keep their sites.
     is_active: Mapped[bool] = mapped_column(default=True)

@@ -74,7 +74,18 @@ class UsgsSource:
                     if key not in newest or _rank(feature) > _rank(newest[key]):
                         newest[key] = feature
 
-        names = self._names(sorted({source_id for source_id, _ in newest}))
+        names = self._properties(
+            "monitoring-locations",
+            sorted({source_id for source_id, _ in newest}),
+            "monitoring_location_name",
+        )
+        begins = self._properties(
+            "time-series-metadata",
+            sorted(
+                feature["properties"]["time_series_id"] for feature in newest.values()
+            ),
+            "begin",
+        )
         return [
             SiteRecord(
                 source_id=source_id,
@@ -84,25 +95,30 @@ class UsgsSource:
                 latitude=feature["geometry"]["coordinates"][1],
                 unit=UNITS[site_type],
                 url=f"https://waterdata.usgs.gov/monitoring-location/{source_id}/",
-                series_id=feature["properties"]["time_series_id"],
+                series_id=(series := feature["properties"]["time_series_id"]),
+                measured_since=(
+                    datetime.fromisoformat(begins[series]).date()
+                    if begins.get(series)
+                    else None
+                ),
             )
             for (source_id, site_type), feature in newest.items()
         ]
 
-    def _names(self, source_ids: list[str]) -> dict[str, str]:
-        names = {}
-        for chunk in batched(source_ids, 100):
+    def _properties(self, collection: str, ids: list[str], name: str) -> dict[str, str]:
+        """One property of many features, by feature ID."""
+        values = {}
+        for chunk in batched(ids, 100):
             params = {
                 "id": ",".join(chunk),
-                "properties": "monitoring_location_name",
+                "properties": name,
                 "skipGeometry": "true",
                 "limit": len(chunk),
             }
-            for page in self._features("monitoring-locations", params):
+            for page in self._features(collection, params):
                 for feature in page:
-                    name = feature["properties"]["monitoring_location_name"]
-                    names[feature["id"]] = name
-        return names
+                    values[feature["id"]] = feature["properties"][name]
+        return values
 
     def fetch_readings(
         self, sites: Sequence[SiteRef], since: datetime

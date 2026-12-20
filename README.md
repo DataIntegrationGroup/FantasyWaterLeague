@@ -23,7 +23,7 @@ This is a ground-up rewrite on the Data Services stack. The 2023 beta lives on t
 # Database, API (runs migrations on start, http://localhost:8000/docs) and ingestion
 docker compose up --build
 
-# UI, http://localhost:5173 (proxies /api to localhost:8000)
+# UI, http://localhost:5173 (proxies /api and /ogcapi to localhost:8000)
 cd ui && npm install && npm run dev
 ```
 
@@ -39,8 +39,8 @@ uv run uvicorn app.main:app --reload
 
 ## Login
 
-Players sign in with Authentik. Only `/api/v1/health` and `/api/v1/auth/config` answer
-without a token. `docker compose` switches login off for local development:
+Players sign in with Authentik. Only `/api/v1/health`, `/api/v1/auth/config` and the
+catalog at `/ogcapi` answer without a token. `docker compose` switches login off for local development:
 `AUTHENTIK_DISABLE_AUTHENTICATION=true` works only with `ENVIRONMENT=local`, and the API
 refuses to start with it anywhere else, or with login on and no Authentik settings.
 
@@ -124,8 +124,9 @@ A replay is a solo game over past weeks, at `/replay`. The player picks 6 stream
 and 3 rain gauges at a past Monday, then watches that week play back in three-hour steps.
 Before each later week they may trade up to two sites.
 
-Every week has the same four steps: lineup, bets, watch, result. The home page leads to the
-next one. A player can also name a team and pick its color and emblem (`/api/v1/team`).
+Every week has the same four steps: lineup, bets, watch, result. The home page explains the
+league and leads to the next one, and `/replay` shows the player's team and seasons. A
+player can also name a team and pick its color and emblem (`/api/v1/team`).
 
 To choose, they see each site's points in up to eight earlier weeks, its usual (median)
 week, and the forecast issued before the game. They never see a week that hasn't been
@@ -197,10 +198,38 @@ The API is at http://localhost:8081 and its files at http://localhost:8082. Try
 http://localhost:8081/collections/games/items. After finishing another season, run
 `docker compose --profile stac up stac-export` to add it.
 
-The Data page, at `/data`, browses the catalog: pick a week, see its sites on a map, look up
-any of them, and download the file. It shows the STAC request behind each view. It reads the
-public catalog unless `VITE_STAC_URL` in `ui/.env.local` says otherwise, for example
+The Data page, at `/data`, finds files through the records below, then opens them from STAC:
+see a week's sites on a map, look up any of them, and download the file. It shows the request
+behind each view. It reads the public STAC API unless `VITE_STAC_URL` in `ui/.env.local` says otherwise, for example
 `http://localhost:8081` to see your own local seasons.
+
+## Records
+
+`/ogcapi` is the league's catalog: [OGC API - Records](https://docs.ogc.org/is/20-004r1/20-004r1.html)
+of its sites, games and seasons, served by [pygeoapi](https://pygeoapi.io) inside the API. It is
+open to anyone, and holds only what is public already. Open http://localhost:8000/ogcapi in a
+browser for its web pages, or search it:
+
+```bash
+curl 'http://localhost:8000/ogcapi/collections/sites/items?type=stream_gauge&q=taos'
+```
+
+| Parameter | Finds records |
+| --- | --- |
+| `q` | With these words, together and in order, in the title, description, keywords or source ID. Commas mean or. |
+| `bbox` | In this box: west, south, east, north |
+| `datetime` | Whose readings cover this day or range |
+| `type`, `ids`, `externalIds` | With any of these values, separated by commas |
+| `provider`, `parameter`, `unit` | With this value (sites only) |
+
+The site picker and the Data page search it, and site cards are drawn from it. `api/app/records.py`
+makes the records and answers searches, and `api/app/ogcapi.py` sets pygeoapi up. Records of games
+and seasons come from the STAC API at `STAC_URL`, so each links to a file that exists. Set
+`OGCAPI_URL` to the address people reach `/ogcapi` at, which the links in records start with.
+
+USGS says when each site's readings start, and the start for other wells is their first hand
+measurement. NWS and CoCoRaHS don't say, so those records have no time, and a search by
+`datetime` leaves them out.
 
 ## Google Cloud
 

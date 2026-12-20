@@ -125,7 +125,15 @@ def _sync_sites(session: Session, source: Source) -> int:
         set_={
             **{
                 column: statement.excluded[column]
-                for column in ("series_id", "name", "geom", "unit", "url", "is_active")
+                for column in (
+                    "series_id",
+                    "measured_since",
+                    "name",
+                    "geom",
+                    "unit",
+                    "url",
+                    "is_active",
+                )
             },
             "updated_at": func.now(),
         },
@@ -145,6 +153,7 @@ def _site_row(source: Source, record: SiteRecord) -> dict:
         "source": source.name,
         "source_id": record.source_id,
         "series_id": record.series_id,
+        "measured_since": record.measured_since,
         "site_type": record.site_type,
         "name": record.name,
         "geom": f"SRID=4326;POINT({record.longitude} {record.latitude})",

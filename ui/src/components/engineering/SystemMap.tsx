@@ -65,6 +65,13 @@ const PARTS = {
       'A standard, public API for finding the files by date and place. It can only read. Any STAC tool can use it, and so does the Data page.',
     code: 'stac/',
   },
+  records: {
+    name: 'Records',
+    tech: 'OGC API, pygeoapi',
+    about:
+      'A catalog of every site, game and season, open to anyone, that can be searched by words, place and time. The site picker and the Data page search it. Sites come from the database, and each game or season links to its file.',
+    code: 'api/app/records.py',
+  },
   pages: {
     name: 'Web pages',
     tech: 'React, TypeScript',
@@ -113,10 +120,12 @@ export function SystemMap() {
         <div className="grid grid-cols-2 gap-x-3">
           <Arrow>scores and moves</Arrow>
           <Arrow>past weeks, seasons</Arrow>
-          {box('api', 'row-span-3')}
+          {box('api', 'row-span-5')}
           {box('exporter')}
           <Arrow>files and their records</Arrow>
           {box('catalog')}
+          <Arrow>files, joined by sites</Arrow>
+          {box('records')}
           <Arrow>JSON, after sign-in</Arrow>
           <Arrow>JSON and files, public</Arrow>
         </div>

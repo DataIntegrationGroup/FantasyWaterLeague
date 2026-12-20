@@ -96,7 +96,7 @@ export function DataFile() {
                 sites={sites}
               />
             )}
-            <RequestLine url={url} />
+            <RequestLine url={url} api="STAC" />
           </>
         )}
       </div>

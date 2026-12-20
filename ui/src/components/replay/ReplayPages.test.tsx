@@ -21,7 +21,7 @@ const CATALOG = {
     type: 'Feature',
     id,
     geometry: { type: 'Point', coordinates: [-106, 36] },
-    properties: { id, site_type, name: `Site ${id}`, source_id: `S-${id}` },
+    properties: { id, source: 'usgs', site_type, name: `Site ${id}`, source_id: `S-${id}` },
   })),
 }
 const OPTIONS = {
@@ -69,6 +69,7 @@ function replayAt(turn: number, lineup: number[]): Replay {
 }
 
 let posts: { url: string; body: unknown }[]
+let catalogUp: boolean
 let answer: { status: number; body: unknown }
 
 function renderAt(path: string) {
@@ -87,6 +88,7 @@ function renderAt(path: string) {
 describe('replays', () => {
   beforeEach(() => {
     posts = []
+    catalogUp = true
     // Chrome's returns a promise, which must not leak out of an effect.
     Element.prototype.scrollTo = () => Promise.resolve()
     vi.stubGlobal(
@@ -96,21 +98,24 @@ describe('replays', () => {
           posts.push({ url, body: JSON.parse(String(init.body)) })
           return { ok: answer.status < 400, status: answer.status, json: async () => answer.body }
         }
-        const body = url.includes('/sites')
-          ? CATALOG
-          : url.endsWith('/options')
-            ? OPTIONS
-            : url.includes('/pool')
-              ? POOL
-              : url.includes('/turns/')
-                ? RUN
-                : url.endsWith('/replays/7')
-                  ? replayAt(1, [1, 3, 4])
-                  : url.endsWith('/replays')
-                    ? []
-                    : url.endsWith('/team')
-                      ? null
-                      : { status: 'ok' }
+        if (url.startsWith('/ogcapi/') && !catalogUp) return { ok: false, status: 500 }
+        const body = url.startsWith('/ogcapi/')
+          ? { features: [{ id: 'usgs-S-5-stream_gauge' }], numberMatched: 1 }
+          : url.includes('/sites')
+            ? CATALOG
+            : url.endsWith('/options')
+              ? OPTIONS
+              : url.includes('/pool')
+                ? POOL
+                : url.includes('/turns/')
+                  ? RUN
+                  : url.endsWith('/replays/7')
+                    ? replayAt(1, [1, 3, 4])
+                    : url.endsWith('/replays')
+                      ? []
+                      : url.endsWith('/team')
+                        ? null
+                        : { status: 'ok' }
         return { ok: true, status: 200, json: async () => body }
       }),
     )
@@ -122,7 +127,7 @@ describe('replays', () => {
 
   it('starts a replay with a full lineup', async () => {
     answer = { status: 201, body: replayAt(1, [2, 3, 4]) }
-    renderAt('/replay')
+    renderAt('/replay/new')
     const next = await screen.findByRole('button', { name: 'Next: bets' })
     expect(next).toBeDisabled()
 
@@ -171,6 +176,32 @@ describe('replays', () => {
     expect(screen.getByText('Rises 0.25 ft, 5.0 points')).toBeInTheDocument()
     expect(screen.getByText('Rises 0.50 ft, 8.0 points')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Gage height chart' })).toBeInTheDocument()
+  })
+
+  it('finds sites by asking the catalog, and shows the request', async () => {
+    renderAt('/replay/new')
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a stream' }))
+    fireEvent.change(await screen.findByLabelText('Search sites'), { target: { value: 'taos' } })
+    fireEvent.change(screen.getByLabelText('Part of the state'), {
+      target: { value: 'Northeast' },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Show query' }))
+    const request = await screen.findByRole('link', {
+      name: /type=stream_gauge&q=taos&bbox=-106.2,34.6,-103,37.1&limit=2000/,
+    })
+    expect(request.getAttribute('href')).toMatch(/^http.*\/ogcapi\/collections\/sites\/items/)
+    expect(await screen.findByText('Showing 1 of 1, most points first')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pick Site 5' })).toBeInTheDocument()
+  })
+
+  it('still searches names when the catalog is down', async () => {
+    catalogUp = false
+    renderAt('/replay/new')
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick a stream' }))
+    fireEvent.change(await screen.findByLabelText('Search sites'), { target: { value: 'site 2' } })
+    expect(await screen.findByText(/only looks at names and IDs/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pick Site 2' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pick Site 5' })).not.toBeInTheDocument()
   })
 
   it('trades a site and plays the next week', async () => {

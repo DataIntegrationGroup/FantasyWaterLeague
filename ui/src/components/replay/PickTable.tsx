@@ -1,9 +1,10 @@
 import { ChevronDownIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { Outlook, Site } from '@/api/client'
+import { SiteFinder, useSiteSearch } from '@/components/replay/SiteFinder'
+import { SiteCard } from '@/components/SiteCard'
 import { SiteOutlook } from '@/components/SiteOutlook'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   Table,
@@ -14,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { gameStart, matchesSearch } from '@/sites'
+import { gameStart } from '@/sites'
 
 const ROWS = 25
 
@@ -36,6 +37,7 @@ const MEASURES = {
 type Measure = keyof typeof MEASURES
 
 type Props = {
+  /** Every site that can be picked. They are all of one kind. */
   pool: PoolSite[]
   /** The Monday of the week being picked for. */
   week: string
@@ -46,12 +48,12 @@ type Props = {
 }
 
 export function PickTable({ pool, week, picked, full, onToggle }: Props) {
-  const [search, setSearch] = useState('')
+  const search = useSiteSearch(pool[0]?.site.site_type)
   const [measure, setMeasure] = useState<Measure>('usual')
   const [open, setOpen] = useState<number | null>(null)
   const { label, points } = MEASURES[measure]
   const matches = pool
-    .filter(({ site }) => matchesSearch(site, search))
+    .filter(({ site }) => search.matches(site))
     .sort(
       (a, b) =>
         (points(b.outlook) ?? -1) - (points(a.outlook) ?? -1) ||
@@ -60,15 +62,7 @@ export function PickTable({ pool, week, picked, full, onToggle }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
-        <Input
-          type="search"
-          aria-label="Search sites"
-          placeholder="Search by name or ID"
-          className="min-w-48 flex-1"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+      <SiteFinder search={search}>
         <NativeSelect
           aria-label="Rank by"
           value={measure}
@@ -80,8 +74,8 @@ export function PickTable({ pool, week, picked, full, onToggle }: Props) {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-      </div>
-      <Table className="table-fixed">
+      </SiteFinder>
+      <Table className={`table-fixed ${search.isStale ? 'opacity-60' : ''}`}>
         <TableCaption>
           {matches.length === 0
             ? 'No sites match'
@@ -135,7 +129,8 @@ export function PickTable({ pool, week, picked, full, onToggle }: Props) {
                 </TableRow>
                 {isOpen && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={3} className="whitespace-normal">
+                    <TableCell colSpan={3} className="space-y-5 whitespace-normal">
+                      <SiteCard site={site} />
                       <SiteOutlook
                         type={site.site_type}
                         outlook={outlook}

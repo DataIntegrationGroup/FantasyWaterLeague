@@ -24,6 +24,7 @@ const CONTENTS: [string, string][] = [
   ['points', 'Readings to points'],
   ['tables', 'The database'],
   ['sign-in', 'Signing in'],
+  ['records', 'Finding things'],
   ['files', 'Open files'],
   ['running', 'Where it runs'],
   ['checks', 'Checks'],
@@ -98,12 +99,35 @@ export function EngineeringPage() {
         </Text>
       </Section>
 
+      <Section id="records" title="Finding things">
+        <Text>
+          Every site, past week and finished season has a record: a short description with a place,
+          a time and links. They follow OGC API Records, an open standard, so a tool that knows the
+          standard can search ours without learning anything about the league. Turn on “Show query”
+          in the site picker to see the request it sends.
+        </Text>
+        <Figure caption="The parts of one search. Leave any out, and it looks wider.">
+          <SearchParts />
+        </Figure>
+        <Text>
+          A game's record links to its file, which is the next part. You can also read the{' '}
+          <a
+            href="/ogcapi/collections?f=html"
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary underline underline-offset-4"
+          >
+            catalog's own pages
+          </a>
+          .
+        </Text>
+      </Section>
+
       <Section id="files" title="Open files">
         <Text>
           Each past week is also published as GeoParquet, for maps and notebooks, and as CSV, for
-          spreadsheets. A STAC catalog lists them, so people can find files by date without knowing
-          how the game stores anything. You can browse it on the{' '}
-          <InternalLink to="/data">Data page</InternalLink>.
+          spreadsheets. A STAC catalog lists them, and describes every column in them. You can open
+          any of them on the <InternalLink to="/data">Data page</InternalLink>.
         </Text>
         <Figure caption="The catalog only says where a file is. The file itself comes straight from storage.">
           <FileSteps />
@@ -120,7 +144,7 @@ export function EngineeringPage() {
               <li>A job that pulls data and writes files, started by hand</li>
             </Place>
             <Place icon={LaptopIcon} title="Not online yet">
-              <li>The game API</li>
+              <li>The game API, with the records catalog inside it</li>
               <li>These web pages</li>
               <li>The hourly pull</li>
               <li>For now, Docker Compose runs them on a developer's computer</li>
@@ -210,6 +234,33 @@ function LastPulls() {
         ))}
       </TableBody>
     </Table>
+  )
+}
+
+const SEARCH_PARTS = [
+  ['type=stream_gauge', 'Only streams'],
+  ['q=pecos river', 'With these words in the name, description or keywords'],
+  ['bbox=-106.2,34.6,-103,37.1', 'Inside this box: west, south, east, north'],
+  ['datetime=2010-01-01', 'Already had readings on this day'],
+]
+
+function SearchParts() {
+  return (
+    <div className="flex flex-col gap-4 text-sm">
+      <p className="break-all">
+        <code>/ogcapi/collections/sites/items?</code>
+      </p>
+      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[auto_1fr]">
+        {SEARCH_PARTS.map(([part, meaning]) => (
+          <div key={part} className="contents">
+            <dt className="break-all">
+              <code>{part}</code>
+            </dt>
+            <dd className="text-muted-foreground">{meaning}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   )
 }
 

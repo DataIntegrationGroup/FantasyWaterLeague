@@ -1,7 +1,7 @@
 """Each adapter against canned responses shaped like the live APIs."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -86,6 +86,10 @@ def test_usgs_sites_skip_stale_and_seasonal_and_pick_one_series() -> None:
             assert params["id"] == "USGS-1"
             name = {"monitoring_location_name": "RIO GRANDE AT EMBUDO, NM"}
             return {"features": [{"id": "USGS-1", "properties": name}]}
+        if "time-series-metadata" in request.url.path:
+            assert params["id"] == "primary"
+            begin = {"begin": "2007-10-01T07:00:00+00:00"}
+            return {"features": [{"id": "primary", "properties": begin}]}
         assert params["state_name"] == "New Mexico"
         if params["parameter_code"] != "00065":
             return {"features": []}
@@ -102,6 +106,7 @@ def test_usgs_sites_skip_stale_and_seasonal_and_pick_one_series() -> None:
     assert site.source_id == "USGS-1"
     assert site.series_id == "primary"
     assert site.name == "RIO GRANDE AT EMBUDO, NM"
+    assert site.measured_since == date(2007, 10, 1)
     assert site.site_type == SiteType.STREAM_GAUGE
     assert (site.longitude, site.latitude) == (-105.96, 36.21)
 

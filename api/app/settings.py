@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     export_url: str | None = None
     # What the files' links in the STAC API start with, if not export_url.
     export_href: str | None = None
+    # The public address of our OGC API, which its links start with.
+    ogcapi_url: str = "http://localhost:8000/ogcapi"
+    # The STAC API that lists the game files. Records of games and seasons come from it.
+    stac_url: str = "https://fwl-stac-auejgdbofq-wn.a.run.app"
     ocotillo_ogc_url: str = "https://ocotillo-api.newmexicowaterdata.org/ogcapi"
 
 

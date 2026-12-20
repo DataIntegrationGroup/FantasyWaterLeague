@@ -34,6 +34,14 @@ const ITEM = {
   assets: { csv: { href: 'https://files.example/game.csv', title: 'CSV', type: 'text/csv' } },
 }
 
+const RECORD = {
+  id: ITEM.id,
+  collection: 'games',
+  time: { interval: [ITEM.properties.start_datetime, ITEM.properties.end_datetime] },
+  properties: { title: ITEM.properties.title, description: '', formats: [{ name: 'CSV' }] },
+  links: [],
+}
+
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -43,10 +51,10 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      const body = url.endsWith('/collections')
-        ? { collections: [{ id: 'games', title: 'Games', description: 'One week each.' }] }
-        : url.includes('/items?')
-          ? { features: [ITEM], links: [] }
+      const body = url.includes('/ogcapi/collections/seasons/')
+        ? { features: [], numberMatched: 0 }
+        : url.includes('/ogcapi/')
+          ? { features: [RECORD], numberMatched: 1 }
           : url.includes('/items/')
             ? ITEM
             : url.includes('/sites')
@@ -79,11 +87,16 @@ it('lists files and filters them by date', async () => {
   expect(await screen.findByText('Week of July 6, 2026')).toBeTruthy()
 
   fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-07-01' } })
-  const request = await screen.findByRole('link', { name: /datetime=2026-07-01T00:00:00Z\/\.\./ })
-  expect(fetch).toHaveBeenCalledWith(request.getAttribute('href'))
+  fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'july 6' } })
+  expect(
+    await screen.findByRole('link', { name: /q=july%206&datetime=2026-07-01\/\.\.&limit=10/ }),
+  ).toBeTruthy()
 
   fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-06-01' } })
   expect(await screen.findByText(/first date is after the second/)).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Seasons' }))
+  expect(await screen.findByText(/No finished seasons match/)).toBeTruthy()
 })
 
 it('opens a file and shows a site picked on the map', async () => {

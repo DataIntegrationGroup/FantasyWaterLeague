@@ -7,9 +7,9 @@ import {
   type SiteType,
 } from '@/api/client'
 import { Hydrograph, HydrographLegend } from '@/components/Hydrograph'
+import { SiteCard } from '@/components/SiteCard'
 import { SiteOutlook } from '@/components/SiteOutlook'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/table'
 import { WellHistory } from '@/components/WellHistory'
 import { WellCutaway } from '@/components/well/WellCutaway'
-import { formatTime, SITE_TYPES, SOURCE_LABELS } from '@/sites'
+import { formatTime, SITE_TYPES } from '@/sites'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const ROWS = 12
@@ -44,18 +44,6 @@ export function SiteDetail({ site }: { site: Site }) {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge variant="outline">{SOURCE_LABELS[site.source]}</Badge>
-        <a
-          href={site.url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-primary underline underline-offset-4"
-        >
-          {site.source_id}
-        </a>
-      </div>
-
       {site.latest_value === null || site.latest_at === null ? (
         <p className="text-sm text-muted-foreground">No readings yet</p>
       ) : (
@@ -72,6 +60,8 @@ export function SiteDetail({ site }: { site: Site }) {
           </div>
         )
       )}
+
+      <SiteCard site={site} />
 
       {site.site_type === 'groundwater_well' && <WellCutaway site={site} />}
 

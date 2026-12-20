@@ -1,6 +1,6 @@
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Protocol
 
 from app.models import SiteType, SourceName
@@ -22,6 +22,7 @@ class SiteRecord:
     unit: str
     url: str
     series_id: str | None = None
+    measured_since: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
