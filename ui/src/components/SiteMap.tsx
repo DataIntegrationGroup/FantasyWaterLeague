@@ -1,4 +1,5 @@
-import { setWorkerUrl } from 'maplibre-gl'
+import type { FeatureCollection } from 'geojson'
+import { type ExpressionSpecification, type MapGeoJSONFeature, setWorkerUrl } from 'maplibre-gl'
 // maplibre-gl 6 can't find its worker inside a bundle, so let Vite place it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useTheme } from 'next-themes'
@@ -20,7 +21,15 @@ import { SITE_TYPES } from '@/sites'
 setWorkerUrl(workerUrl)
 
 const DARK_MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
-const TOKENS = ['chart-1', 'chart-2', 'chart-3', 'background', 'foreground'] as const
+const TOKENS = [
+  'chart-1',
+  'chart-2',
+  'chart-3',
+  'snow',
+  'reservoir',
+  'background',
+  'foreground',
+] as const
 const NO_SITE = -1
 const NEW_MEXICO: Bounds = [
   [-109.1, 31.3],
@@ -32,20 +41,30 @@ const MILES_PER_DEGREE = 69
 
 type Bounds = [[number, number], [number, number]]
 
+export type Overlay = {
+  data: FeatureCollection
+  /** Fills the areas. Without one, only their edges show. */
+  color?: ExpressionSpecification
+}
+
 type Props = {
   sites: SiteFeature[]
   selected: SiteFeature | null
   onSelect: (siteId: number) => void
   /** Circles to draw. The map shows the last one or, if there are none, the state. */
   areas?: SearchArea[]
+  /** Basins or drought, drawn under the sites. */
+  overlay?: Overlay | null
 }
 
-export function SiteMap({ sites, selected, onSelect, areas }: Props) {
+export function SiteMap({ sites, selected, onSelect, areas, overlay }: Props) {
   const map = useRef<MapRef>(null)
   const { resolvedTheme } = useTheme()
   const tokens = useCssVars(TOKENS)
   const looksAround = areas !== undefined
   const [hovered, setHovered] = useState<SiteFeature | null>(null)
+  // The basin or drought level under the pointer.
+  const [over, setOver] = useState<{ name: string; at: [number, number] } | null>(null)
   const selectedPoint = selected?.geometry.coordinates
   const data = useMemo(() => ({ type: 'FeatureCollection' as const, features: sites }), [sites])
 
@@ -67,22 +86,42 @@ export function SiteMap({ sites, selected, onSelect, areas }: Props) {
     [areas],
   )
 
+  const kind: ExpressionSpecification = ['get', 'site_type']
   const points: LayerProps = {
     id: 'sites',
     type: 'circle',
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 4, 10, 8],
+      'circle-radius': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        5,
+        ['match', kind, 'reservoir', 9, 'snow_station', 5, 4],
+        10,
+        ['match', kind, 'reservoir', 14, 'snow_station', 9, 8],
+      ],
       'circle-color': [
         'match',
-        ['get', 'site_type'],
+        kind,
         'stream_gauge',
         tokens[SITE_TYPES.stream_gauge.color],
         'groundwater_well',
         tokens[SITE_TYPES.groundwater_well.color],
+        'reservoir',
+        tokens[SITE_TYPES.reservoir.color],
+        // Snow stations are rings, because five colors are hard to tell apart.
+        'snow_station',
+        tokens.background,
         tokens[SITE_TYPES.rain_gauge.color],
       ],
-      'circle-stroke-color': tokens.background,
-      'circle-stroke-width': 1,
+      'circle-stroke-color': [
+        'match',
+        kind,
+        'snow_station',
+        tokens[SITE_TYPES.snow_station.color],
+        tokens.background,
+      ],
+      'circle-stroke-width': ['match', kind, 'snow_station', 2, 1],
     },
   }
   const ring: LayerProps = {
@@ -101,21 +140,49 @@ export function SiteMap({ sites, selected, onSelect, areas }: Props) {
     <BaseMap
       ref={map}
       mapStyle={resolvedTheme === 'dark' ? DARK_MAP_STYLE : DEFAULT_MAP_STYLE}
-      interactiveLayerIds={['sites']}
+      interactiveLayerIds={overlay ? ['sites', 'overlay'] : ['sites']}
       onClick={(event) => {
-        const id = event.features?.[0]?.id
-        if (typeof id === 'number') onSelect(id)
+        const id = siteUnder(event.features)
+        if (id !== undefined) onSelect(id)
       }}
       onMouseMove={(event) => {
-        const id = event.features?.[0]?.id
+        const id = siteUnder(event.features)
         event.target.getCanvas().style.cursor = id === undefined ? '' : 'pointer'
         setHovered(sites.find((site) => site.id === id) ?? null)
+        const name = event.features?.find(({ layer }) => layer.id === 'overlay')?.properties.name
+        setOver(name ? { name, at: [event.lngLat.lng, event.lngLat.lat] } : null)
       }}
-      onMouseOut={() => setHovered(null)}
+      onMouseOut={() => {
+        setHovered(null)
+        setOver(null)
+      }}
       showScale={false}
       initialViewState={{ bounds: view ?? NEW_MEXICO, fitBoundsOptions: { padding: PADDING } }}
     >
       <ScaleControl position="bottom-left" unit="imperial" />
+      {overlay && (
+        <Source id="overlay" type="geojson" data={overlay.data}>
+          <Layer
+            id="overlay"
+            type="fill"
+            beforeId="area-edge"
+            paint={{
+              'fill-color': overlay.color ?? tokens.foreground,
+              'fill-opacity': overlay.color ? 0.45 : 0.04,
+            }}
+          />
+          <Layer
+            id="overlay-edge"
+            type="line"
+            beforeId="area-edge"
+            paint={{
+              'line-color': tokens.foreground,
+              'line-width': 1,
+              'line-opacity': overlay.color ? 0.25 : 0.7,
+            }}
+          />
+        </Source>
+      )}
       <Source id="areas" type="geojson" data={circles}>
         <Layer
           id="area-edge"
@@ -131,6 +198,17 @@ export function SiteMap({ sites, selected, onSelect, areas }: Props) {
         <Layer {...points} />
         <Layer {...ring} />
       </Source>
+      {over && !hovered && (
+        <Marker
+          longitude={over.at[0]}
+          latitude={over.at[1]}
+          anchor="bottom"
+          offset={[0, -12]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <span className="rounded-md border bg-background px-2 py-1 text-xs">{over.name}</span>
+        </Marker>
+      )}
       {hovered && (
         <Marker
           longitude={hovered.geometry.coordinates[0]}
@@ -146,6 +224,12 @@ export function SiteMap({ sites, selected, onSelect, areas }: Props) {
       )}
     </BaseMap>
   )
+}
+
+/** The site under the pointer. An area there has no say in it. */
+function siteUnder(features: MapGeoJSONFeature[] | undefined): number | undefined {
+  const id = features?.find(({ layer }) => layer.id === 'sites')?.id
+  return typeof id === 'number' ? id : undefined
 }
 
 function viewOf(area: SearchArea | undefined): Bounds {

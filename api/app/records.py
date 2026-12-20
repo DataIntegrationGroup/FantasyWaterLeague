@@ -1,20 +1,23 @@
-"""The league's catalog: OGC API - Records of its sites, past games and seasons.
+"""The league's catalog: OGC API - Records of its sites, basins and data files.
 
 pygeoapi serves it (see ogcapi.py), and this is the plugin it reads from.
 https://docs.ogc.org/is/20-004r1/20-004r1.html
 
-Records of sites come from our database. Records of games and seasons come from the STAC
-API, and so do the links from a site to its file, so each leads to a file that exists.
-There are few enough of all of them to keep in memory and search there.
+Records of sites and areas come from our database. Records of games, seasons and drought
+maps come from the STAC API, and so do the links from a site to its file, so each leads
+to a file that exists. There are few enough of all of them to keep in memory and search
+there.
 """
 
+import json
 import logging
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 from pygeoapi.provider.base import (
@@ -26,10 +29,12 @@ from pygeoapi.provider.base import (
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.areas import DROUGHT_LEVELS, drought_weeks, site_areas, site_drought
 from app.db import get_engine
 from app.hunts import RIVERS, TOWNS, TYPE_NAMES, Place, miles_to, on_river
-from app.models import Site, SiteType, SourceName
+from app.models import Area, AreaKind, Site, SiteType, SourceName
 from app.names import readable_name
+from app.readings import SERIES
 from app.settings import get_settings
 from app.sources import weaver
 from app.sources.http import make_client, next_link
@@ -44,6 +49,8 @@ PARAMETERS = {
     SiteType.STREAM_GAUGE: "Gage height",
     SiteType.GROUNDWATER_WELL: "Depth to water",
     SiteType.RAIN_GAUGE: "Precipitation",
+    SiteType.SNOW_STATION: "Snow water equivalent",
+    SiteType.RESERVOIR: "Storage",
 }
 PROVIDERS = {
     SourceName.USGS: ("U.S. Geological Survey", "https://waterdata.usgs.gov"),
@@ -53,7 +60,15 @@ PROVIDERS = {
     ),
     SourceName.NWS: ("National Weather Service", "https://www.weather.gov"),
     SourceName.COCORAHS: ("CoCoRaHS", "https://www.cocorahs.org"),
+    SourceName.SNOTEL: (
+        "Natural Resources Conservation Service",
+        "https://www.nrcs.usda.gov/wps/portal/wcc/home/",
+    ),
+    SourceName.USACE: ("U.S. Army Corps of Engineers", "https://www.usace.army.mil"),
+    SourceName.USBR: ("Bureau of Reclamation", "https://www.usbr.gov"),
 }
+# The most one page can have (see ogcapi.py), which is more than there are.
+MAX_SITES = 2000
 TEXT = {"type": "string"}
 FIELDS = {
     "q": TEXT,
@@ -64,7 +79,22 @@ FIELDS = {
     "description": TEXT,
     "keywords": TEXT,
 }
-SITE_FIELDS = {**FIELDS, "parameter": TEXT, "unit": TEXT, "provider": TEXT}
+AREA_NAMES = {
+    AreaKind.RIVER_BASIN: "River basin",
+    AreaKind.GROUNDWATER_BASIN: "Groundwater basin",
+    AreaKind.AQUIFER: "Aquifer",
+}
+SITE_FIELDS = {
+    **FIELDS,
+    **{name: TEXT for name in ("parameter", "unit", "provider", "drought", *AreaKind)},
+}
+STATE_ENGINEER = {
+    "organization": "New Mexico Office of the State Engineer",
+    "roles": ["provider"],
+    "links": [
+        {"rel": "about", "type": "text/html", "href": "https://www.ose.nm.gov"},
+    ],
+}
 
 
 # Making records
@@ -84,13 +114,29 @@ def load_sites(session: Session) -> list[Record]:
     rivers = {
         place.id: river.name for river in RIVERS for place in on_river(places, river)
     }
+    inside = site_areas(session)
+    weeks = drought_weeks(session)
+    dry = site_drought(session, weeks[-1]) if weeks else {}
     return [
-        site_record(site, place, rivers.get(site.id))
+        site_record(
+            site,
+            place,
+            rivers.get(site.id),
+            inside.get(site.id, {}),
+            # Without a map, nobody can say that it isn't dry.
+            DROUGHT_LEVELS.get(dry.get(site.id), "None") if weeks else None,
+        )
         for (site, _, _), place in zip(rows, places, strict=True)
     ]
 
 
-def site_record(site: Site, place: Place, river: str | None) -> Record:
+def site_record(
+    site: Site,
+    place: Place,
+    river: str | None,
+    areas: dict[AreaKind, str],
+    drought: str | None,
+) -> Record:
     kind = TYPE_NAMES[site.site_type]
     provider, homepage = PROVIDERS[site.source]
     parameter = PARAMETERS[site.site_type]
@@ -106,7 +152,14 @@ def site_record(site: Site, place: Place, river: str | None) -> Record:
             "type": "text/html",
             "title": f"This site at {provider}",
             "href": site.url,
-        }
+        },
+        {
+            "rel": "related",
+            "type": "application/vnd.cov+json",
+            "title": "Its readings, from OGC API - Environmental Data Retrieval",
+            "href": f"{_collections()}/{SERIES[site.site_type].id}"
+            f"/locations/{quote(site.public_id)}",
+        },
     ]
     began = site.measured_since
     well = well_records().get((site.source, site.source_id))
@@ -138,7 +191,7 @@ def site_record(site: Site, place: Place, river: str | None) -> Record:
                 kind,
                 parameter,
                 "New Mexico",
-                *filter(None, (river, well and well.aquifer)),
+                *filter(None, (river, well and well.aquifer, *areas.values())),
             ],
             "language": {"code": "en"},
             "created": _utc(site.created_at),
@@ -156,14 +209,70 @@ def site_record(site: Site, place: Place, river: str | None) -> Record:
             "parameter": parameter,
             "unit": site.unit,
             "provider": provider,
+            **{kind.value: name for kind, name in areas.items()},
+            **({"drought": drought} if drought else {}),
         },
         "links": links,
     }
 
 
+def load_area_records(session: Session) -> list[Record]:
+    """A record of every basin and aquifer, with how many sites are in it."""
+    inside = Counter(
+        (kind, name)
+        for areas in site_areas(session).values()
+        for kind, name in areas.items()
+    )
+    rows = session.execute(
+        select(Area, func.ST_AsGeoJSON(Area.geom, 4)).order_by(Area.kind, Area.name)
+    )
+    return [
+        area_record(area, json.loads(shape), inside[area.kind, area.name])
+        for area, shape in rows
+    ]
+
+
+def area_record(area: Area, geometry: dict[str, Any], sites: int) -> Record:
+    kind = AREA_NAMES[area.kind]
+    query = urlencode({area.kind.value: area.name, "limit": MAX_SITES}, quote_via=quote)
+    return {
+        "type": "Feature",
+        "id": f"{area.kind.value}-{re.sub(r'[^a-z0-9]+', '-', area.name.lower())}",
+        "geometry": geometry,
+        "time": None,
+        "properties": {
+            "type": area.kind.value,
+            "title": area.name,
+            "description": f"{kind} in New Mexico. {sites:,}"
+            f" {'site' if sites == 1 else 'sites'} in Fantasy Water League"
+            f" {'is' if sites == 1 else 'are'} in it.",
+            "keywords": [kind.lower(), "New Mexico"],
+            "language": {"code": "en"},
+            "created": _utc(area.created_at),
+            "updated": _utc(area.updated_at),
+            "contacts": [STATE_ENGINEER],
+            "sites": sites,
+        },
+        "links": [
+            {
+                "rel": "related",
+                "type": "application/geo+json",
+                "title": "The sites in it",
+                "href": f"{_collections()}/sites/items?{query}",
+            }
+        ],
+    }
+
+
+def _collections() -> str:
+    return f"{get_settings().ogcapi_url.rstrip('/')}/collections"
+
+
 def load_files() -> list[Record]:
-    """A record of every game and season the STAC API lists, newest first."""
-    items = _stac_items(collections="games,seasons", sortby="-datetime", limit=100)
+    """A record of every game, season and drought map, newest first."""
+    items = _stac_items(
+        collections="games,seasons,drought", sortby="-datetime", limit=100
+    )
     return [file_record(item) for item in items]
 
 
@@ -215,6 +324,11 @@ def file_record(item: dict[str, Any]) -> Record:
         description = (
             f"{title}: what {rows:,} New Mexico stream gauges, wells and rain gauges"
             " measured in one game of Fantasy Water League, and the points they earned."
+        )
+    elif item["collection"] == "drought":
+        description = (
+            f"{title}, from the U.S. Drought Monitor, and the level it shows at"
+            f" {rows:,} sites in Fantasy Water League."
         )
     else:
         description = (
@@ -276,7 +390,8 @@ def matches_text(record: Record, terms: str) -> bool:
 
 def matches_property(record: Record, name: str, wanted: str) -> bool:
     """Whether the record has any of some values, separated by commas."""
-    values = set(wanted.split(","))
+    # Some names have commas in them.
+    values = {wanted, *wanted.split(",")}
     if name == "ids":
         return record["id"] in values
     if name == "externalIds":
@@ -293,13 +408,21 @@ def matches_box(record: Record, box: list[float]) -> bool:
         return False
     # With heights, a box is west, south, lowest, east, north, highest.
     west, south, east, north = box if len(box) == 4 else (*box[:2], *box[3:5])
-    points = record["geometry"]["coordinates"]
-    points = [points] if record["geometry"]["type"] == "Point" else points[0]
+    points = list(_points(record["geometry"]["coordinates"]))
     lons, lats = [point[0] for point in points], [point[1] for point in points]
     overlaps = min(lons) <= east and max(lons) >= west
     if west > east:  # It crosses the 180th meridian.
         overlaps = min(lons) <= east or max(lons) >= west
     return overlaps and min(lats) <= north and max(lats) >= south
+
+
+def _points(coordinates: list[Any]) -> Iterator[list[float]]:
+    """Every point of a shape, however deeply its rings are nested."""
+    if isinstance(coordinates[0], list):
+        for part in coordinates:
+            yield from _points(part)
+    else:
+        yield coordinates
 
 
 def matches_time(record: Record, when: str) -> bool:
@@ -329,7 +452,7 @@ def _instant(text: str, is_end: bool) -> datetime:
 
 # What pygeoapi calls
 
-KEEP_SECONDS = {"sites": 60, "files": 300, "site files": 300}
+KEEP_SECONDS = {"sites": 300, "areas": 300, "files": 300, "site files": 300}
 _kept: dict[str, tuple[float, Any]] = {}
 
 
@@ -353,6 +476,11 @@ def _load_sites() -> list[Record]:
     return add_files(records)
 
 
+def _load_areas() -> list[Record]:
+    with Session(get_engine()) as session:
+        return load_area_records(session)
+
+
 def add_files(records: list[Record]) -> list[Record]:
     """Links sites to their files. Without the STAC API they are still worth having."""
     try:
@@ -366,7 +494,7 @@ def add_files(records: list[Record]) -> list[Record]:
 
 
 class RecordsProvider(BaseProvider):
-    """One catalog: sites, games or seasons, as its `data` says."""
+    """One catalog: sites, areas or a kind of file, as its `data` says."""
 
     def __init__(self, provider_def: dict):
         super().__init__(provider_def)
@@ -379,6 +507,8 @@ class RecordsProvider(BaseProvider):
     def _records(self) -> list[Record]:
         if self.data == "sites":
             return _keep("sites", _load_sites)
+        if self.data == "areas":
+            return _keep("areas", _load_areas)
         try:
             files = _keep("files", load_files)
         except STAC_ERRORS as error:

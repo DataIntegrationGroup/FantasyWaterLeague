@@ -19,6 +19,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.areas import refresh_maps
 from app.db import get_engine
 from app.exports import export_all
 from app.history import load_history, refresh_forecasts
@@ -87,7 +88,8 @@ def save_readings(session: Session, readings: Iterable[Reading]) -> int:
         {
             "site_ids": [row.site_id for row in rows],
             "times": [row.observed_at for row in rows],
-            "values": [row.value for row in rows],
+            # Some sources send whole numbers as integers. An array is one or the other.
+            "values": [float(row.value) for row in rows],
             "qualifiers": [row.qualifier for row in rows],
         },
     )
@@ -291,6 +293,13 @@ def main() -> int:
             succeeded = run_pass(names, lookback, args.refresh_sites)
             with Session(get_engine()) as session:
                 load_history(session)
+                try:
+                    refresh_maps(session)
+                except SourceError as error:
+                    # The game doesn't need them.
+                    logger.exception("maps: refresh failed")
+                    session.rollback()
+                    report(error)
                 if forecast_at is None or started - forecast_at >= FORECAST_SECONDS:
                     refresh_forecasts(session)
                     forecast_at = started

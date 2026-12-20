@@ -7,6 +7,7 @@ from app.ogcapi import mount_ogcapi
 from app.observability import get_posthog
 from app.routers import (
     auth,
+    drought,
     health,
     hunts,
     ingestion,
@@ -35,7 +36,16 @@ def create_app() -> FastAPI:
         app.add_middleware(PosthogASGIMiddleware, client=posthog)
     for module in (health, auth):
         app.include_router(module.router, prefix="/api/v1")
-    for module in (sites, scores, replays, hunts, leaderboard, team, ingestion):
+    for module in (
+        sites,
+        scores,
+        replays,
+        hunts,
+        leaderboard,
+        team,
+        ingestion,
+        drought,
+    ):
         app.include_router(
             module.router, prefix="/api/v1", dependencies=[Depends(current_user)]
         )

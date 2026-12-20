@@ -1,6 +1,7 @@
+import type { Geometry } from 'geojson'
 import type { Site, SiteType } from '@/api/client'
 
-/** The league's catalog: OGC API - Records of its sites, games and seasons. */
+/** The league's catalog: OGC API - Records of its sites, basins and data files. */
 const CATALOG = '/ogcapi/collections'
 // More sites than any one kind has, so one answer holds every match.
 const EVERY_SITE = 2000
@@ -15,8 +16,21 @@ type BaseRecord<Properties> = {
   links: RecordLink[]
 }
 
-export type SiteRecord = BaseRecord<{ provider: string; parameter: string; unit: string }>
+export type SiteRecord = BaseRecord<{
+  provider: string
+  parameter: string
+  unit: string
+  river_basin?: string
+  groundwater_basin?: string
+  aquifer?: string
+  drought?: string
+}>
 export type FileRecord = BaseRecord<{ formats?: { name: string }[] }> & { collection: string }
+export type AreaKind = 'river_basin' | 'groundwater_basin' | 'aquifer'
+export type AreaRecord = BaseRecord<{ type: AreaKind; sites: number }> & {
+  type: 'Feature'
+  geometry: Geometry
+}
 export type RecordPage<T> = { features: T[]; numberMatched: number }
 
 export type SiteSearch = {
@@ -69,6 +83,9 @@ export const downloadsOf = ({ links }: { links: RecordLink[] }) =>
     .map(({ href, type }) => ({ href, format: type === 'text/csv' ? 'CSV' : 'GeoParquet' }))
 
 export const getSiteRecord = (site: Site) => get<SiteRecord>(siteRecordPath(site))
+/** Every basin or aquifer of a kind, with its shape. */
+export const areasPath = (type: AreaKind) => `${CATALOG}/areas/items?${query({ type, limit: 100 })}`
+export const getAreas = (type: AreaKind) => get<RecordPage<AreaRecord>>(areasPath(type))
 export const findSites = (path: string) => get<RecordPage<SiteRecord>>(path)
 export const findFiles = (path: string, offset: number) =>
   get<RecordPage<FileRecord>>(offset ? `${path}&offset=${offset}` : path)

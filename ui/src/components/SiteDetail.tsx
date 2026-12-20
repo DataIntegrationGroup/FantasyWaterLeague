@@ -7,6 +7,7 @@ import {
   type SiteType,
 } from '@/api/client'
 import { Hydrograph, HydrographLegend } from '@/components/Hydrograph'
+import { LongRecord } from '@/components/LongRecord'
 import { SiteCard } from '@/components/SiteCard'
 import { SiteOutlook } from '@/components/SiteOutlook'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -22,7 +23,7 @@ import {
 } from '@/components/ui/table'
 import { WellHistory } from '@/components/WellHistory'
 import { WellCutaway } from '@/components/well/WellCutaway'
-import { formatTime, SITE_TYPES } from '@/sites'
+import { formatAmount, formatNumber, formatTime, SITE_TYPES } from '@/sites'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const ROWS = 12
@@ -50,7 +51,7 @@ export function SiteDetail({ site }: { site: Site }) {
         (!isRain || observations.isSuccess) && (
           <div>
             <p className="font-heading text-3xl font-semibold tabular-nums">
-              {(isRain ? rainTotal : site.latest_value).toFixed(2)} {site.unit}
+              {formatAmount(site.site_type, isRain ? rainTotal : site.latest_value)}
             </p>
             <p className="text-sm text-muted-foreground">
               {isRain
@@ -64,6 +65,9 @@ export function SiteDetail({ site }: { site: Site }) {
       <SiteCard site={site} />
 
       {site.site_type === 'groundwater_well' && <WellCutaway site={site} />}
+      {(site.site_type === 'reservoir' || site.site_type === 'snow_station') && (
+        <LongRecord key={site.id} site={site} />
+      )}
 
       {outlook.isPending && <Skeleton aria-label="Loading the game" className="h-64" />}
       {outlook.isError && (
@@ -95,7 +99,9 @@ export function SiteDetail({ site }: { site: Site }) {
               <TableRow key={reading.observed_at}>
                 <TableCell>{formatTime(reading.observed_at)}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {reading.qualifier === 'trace' ? 'trace' : reading.value.toFixed(2)}
+                  {reading.qualifier === 'trace'
+                    ? 'trace'
+                    : formatNumber(site.site_type, reading.value)}
                 </TableCell>
               </TableRow>
             ))}

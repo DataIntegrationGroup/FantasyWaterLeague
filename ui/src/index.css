@@ -147,3 +147,14 @@
     @apply font-sans;
   }
 }
+
+/* Two kinds of site the theme has no chart color for. */
+:root {
+  --snow: #475569;
+  --reservoir: #7c3aed;
+}
+
+.dark {
+  --snow: #e2e8f0;
+  --reservoir: #a78bfa;
+}

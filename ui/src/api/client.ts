@@ -1,10 +1,13 @@
+import type { Geometry } from 'geojson'
 import { readableName } from '@/names'
 import type { Emblem, TeamColor } from '@/team'
 
 export type Health = { status: string }
 
-export type SiteType = 'stream_gauge' | 'groundwater_well' | 'rain_gauge'
-export type SourceName = 'usgs' | 'ocotillo' | 'nws' | 'cocorahs'
+/** The kinds a season's lineup is made of. */
+export type LineupType = 'stream_gauge' | 'groundwater_well' | 'rain_gauge'
+export type SiteType = LineupType | 'snow_station' | 'reservoir'
+export type SourceName = 'usgs' | 'ocotillo' | 'nws' | 'cocorahs' | 'snotel' | 'usace' | 'usbr'
 
 export type Site = {
   id: number
@@ -30,9 +33,20 @@ export type SiteCollection = { type: 'FeatureCollection'; features: SiteFeature[
 
 export type Observation = { observed_at: string; value: number; qualifier: string | null }
 
+/** A U.S. Drought Monitor map: a shape for each level, 0 to 4. */
+export type DroughtMap = {
+  type: 'FeatureCollection'
+  week: string
+  features: {
+    type: 'Feature'
+    geometry: Geometry
+    properties: { level: number; name: string }
+  }[]
+}
+
 export type SiteScore = { site_id: number; points: number }
 
-/** How far a site moved in a game: feet the water rose, or inches of rain. */
+/** How far a site moved in a game: how much it rose, or inches of rain. */
 export type Swing = { points: number; change: number }
 
 /** A game in three-hour steps. Null where nothing was measured. */
@@ -88,7 +102,7 @@ export type ReplayRun = { start: string; end: string; sites: SiteRun[] }
 
 export type ReplayOptions = {
   starts: { week: string; turns: number }[]
-  lineup: Record<SiteType, number>
+  lineup: Record<LineupType, number>
   max_trades: number
   max_bets: number
   bet_points: number
@@ -237,6 +251,9 @@ async function getCatalog(path: string): Promise<SiteCollection> {
 }
 
 export const getWellHistory = (siteId: number) => get<WellHistory>(`/sites/${siteId}/history`)
+/** The newest drought map, or the one for a week like 2026-07-07. */
+export const getDrought = (week?: string) =>
+  get<DroughtMap>(week ? `/drought?week=${week}` : '/drought')
 export const getWells = () => get<WellSummary[]>('/sites/wells')
 export const getOutlook = (siteId: number) => get<LiveOutlook>(`/sites/${siteId}/outlook`)
 

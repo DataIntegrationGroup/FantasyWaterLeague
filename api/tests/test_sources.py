@@ -13,6 +13,8 @@ from app.sources.cocorahs import CocorahsSource
 from app.sources.http import get_json
 from app.sources.nws import NwsSource, hourly_rain
 from app.sources.ocotillo import DEPTH, REASON, OcotilloSource
+from app.sources.reservoirs import UsaceSource, UsbrSource
+from app.sources.snotel import SnotelSource
 from app.sources.usgs import UsgsSource
 
 NOW = datetime.now(UTC)
@@ -330,3 +332,66 @@ def test_cocorahs_readings_handle_traces_and_missing_values() -> None:
         Reading(5, datetime(2026, 12, 17, 14, tzinfo=UTC), 0.0, "trace"),
         Reading(5, datetime(2026, 7, 20, 13, tzinfo=UTC), 0.1),
     ]
+
+
+# SNOTEL
+
+
+def test_snotel() -> None:
+    def respond(request: httpx.Request) -> object:
+        if request.url.path.endswith("/stations"):
+            return [
+                {
+                    "stationTriplet": "316:NM:SNTL",
+                    "stationId": "316",
+                    "name": "Bateman",
+                    "longitude": -106.3,
+                    "latitude": 36.5,
+                    "dataTimeZone": -8.0,
+                    "beginDate": "1978-10-01 00:00",
+                }
+            ]
+        assert request.url.params["beginDate"] == "2026-12-17"
+        values = [
+            {"date": "2026-12-17", "value": 2.6},
+            {"date": "2026-12-18", "value": None},
+        ]
+        return [{"stationTriplet": "316:NM:SNTL", "data": [{"values": values}]}]
+
+    source = SnotelSource(client(respond))
+    (site,) = source.fetch_sites()
+    assert site.site_type == SiteType.SNOW_STATION
+    assert site.measured_since == date(1978, 10, 1)
+    ref = SiteRef(1, site.source_id, site.site_type, site.series_id)
+    (readings,) = source.fetch_readings([ref], SINCE)
+    assert readings == [Reading(1, datetime(2026, 12, 17, 8, tzinfo=UTC), 2.6)]
+
+
+# Reservoirs
+
+
+def test_usbr_reads_every_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.sources.reservoirs.PAGE", 1)
+
+    def respond(request: httpx.Request) -> object:
+        page = int(request.url.params["page"])
+        day = {"dateTime": f"2026-12-1{page}T07:00:00+00:00", "result": 400.0 + page}
+        return {"meta": {"totalItems": 2}, "data": [{"attributes": day}]}
+
+    source = UsbrSource(client(respond))
+    butte = next(site for site in source.fetch_sites() if site.source_id == "323")
+    ref = SiteRef(1, butte.source_id, butte.site_type, butte.series_id)
+    readings = [one for page in source.fetch_readings([ref], SINCE) for one in page]
+    assert readings == [
+        Reading(1, datetime(2026, 12, 11, 7, tzinfo=UTC), 401.0),
+        Reading(1, datetime(2026, 12, 12, 7, tzinfo=UTC), 402.0),
+    ]
+
+
+def test_usace_skips_missing_days() -> None:
+    at = datetime(2026, 12, 17, 7, tzinfo=UTC)
+    values = [[at.timestamp() * 1000, 99_123.4, 0], [at.timestamp() * 1000, None, 5]]
+    source = UsaceSource(client(lambda _: {"values": values}))
+    (site,) = source.fetch_sites()
+    ref = SiteRef(1, site.source_id, site.site_type, site.series_id)
+    assert list(source.fetch_readings([ref], SINCE)) == [[Reading(1, at, 99_123)]]

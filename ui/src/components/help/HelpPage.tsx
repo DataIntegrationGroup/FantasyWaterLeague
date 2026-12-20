@@ -143,6 +143,10 @@ export function HelpPage() {
             They're measured by hand once or twice a year, which is too far apart to score a week.
             They're on the map, and hunt clues use them.
           </Question>
+          <Question ask="Why can't I pick a reservoir or a snow station?">
+            Seasons use weeks from summer 2026, when there was no snow to score. Both are on the
+            map, with how they would score this week.
+          </Question>
           <Question ask="Can I play the current week?">
             Not yet. Seasons use past weeks. The home page shows which sites are rising now.
           </Question>

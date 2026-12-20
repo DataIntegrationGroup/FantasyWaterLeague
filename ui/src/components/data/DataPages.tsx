@@ -47,21 +47,41 @@ const KINDS = {
       'One site each, with the readings the league has: recent ones, the past weeks it plays, and decades of hand measurements for wells.',
     none: 'No sites match.',
   },
+  drought: {
+    label: 'Drought',
+    about:
+      'One weekly map each from the U.S. Drought Monitor: its shapes, and the level it shows at every site.',
+    none: 'No drought maps match.',
+  },
+  areas: {
+    label: 'Basins and aquifers',
+    about:
+      "One river basin, groundwater basin or aquifer each, from the State Engineer's maps, with the sites inside it.",
+    none: 'No basins or aquifers match.',
+  },
 }
 type Kind = keyof typeof KINDS
+
+const EXAMPLES: Record<Kind, string> = {
+  games: 'July 6, or streamflow',
+  seasons: 'July 6, or streamflow',
+  sites: 'Pecos River, Taos or an ID',
+  drought: 'July',
+  areas: 'Rio Grande, or sandstone',
+}
 
 function Catalog() {
   const [params, setParams] = useSearchParams()
   const wanted = params.get('collection')
-  const kind: Kind = wanted === 'seasons' || wanted === 'sites' ? wanted : 'games'
+  const kind: Kind = wanted && wanted in KINDS ? (wanted as Kind) : 'games'
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-4 sm:py-6">
       <section className="flex flex-col gap-3">
         <h2 className="font-heading text-3xl font-semibold">Explore the data</h2>
         <p className="max-w-prose text-muted-foreground">
-          Every week the league has played, and every site in it, is a file you can download for a
-          spreadsheet, a map or a notebook.
+          Every week the league has played, every site in it and every drought map is a file you can
+          download for a spreadsheet, a map or a notebook.
         </p>
       </section>
       <section className="flex flex-col gap-5">
@@ -69,6 +89,7 @@ function Catalog() {
           <ToggleGroup
             aria-label="Kind of data"
             variant="outline"
+            className="flex-wrap"
             value={[kind]}
             onValueChange={([id]) => {
               if (id) setParams({ collection: id }, { replace: true })
@@ -116,13 +137,18 @@ function Files({ kind }: { kind: Kind }) {
           <Input
             id="data-search"
             type="search"
-            placeholder={kind === 'sites' ? 'Pecos River, Taos or an ID' : 'July 6, or streamflow'}
+            placeholder={EXAMPLES[kind]}
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
         </div>
-        <DateField id="data-from" label="From" value={from} onChange={setFrom} />
-        <DateField id="data-to" label="To" value={to} onChange={setTo} />
+        {/* A basin has no dates. */}
+        {kind !== 'areas' && (
+          <>
+            <DateField id="data-from" label="From" value={from} onChange={setFrom} />
+            <DateField id="data-to" label="To" value={to} onChange={setTo} />
+          </>
+        )}
         {(from || to) && (
           <Button
             variant="ghost"
@@ -148,7 +174,13 @@ function Files({ kind }: { kind: Kind }) {
           <ul className="flex flex-col">
             {files.map((file) => (
               <li key={file.id} className="border-b last:border-0">
-                {kind === 'sites' ? <SiteFile file={file} /> : <FileLink file={file} />}
+                {kind === 'sites' ? (
+                  <SiteFile file={file} />
+                ) : kind === 'areas' ? (
+                  <AreaLink area={file} />
+                ) : (
+                  <FileLink file={file} />
+                )}
               </li>
             ))}
           </ul>
@@ -207,6 +239,29 @@ function SiteFile({ file }: { file: FileRecord }) {
           <span className="text-muted-foreground">No file yet</span>
         )}
       </div>
+    </div>
+  )
+}
+
+function AreaLink({ area }: { area: FileRecord }) {
+  const sites = area.links.find(({ rel }) => rel === 'related')
+  return (
+    <div className="flex items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        <p className="font-medium">{area.properties.title}</p>
+        <p className="text-sm text-muted-foreground">{area.properties.description}</p>
+      </div>
+      {sites && (
+        <a
+          href={sites.href}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Sites in ${area.properties.title}`}
+          className="shrink-0 text-sm text-primary underline underline-offset-4"
+        >
+          Its sites
+        </a>
+      )}
     </div>
   )
 }

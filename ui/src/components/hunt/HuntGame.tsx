@@ -27,6 +27,8 @@ const TYPE_NAMES: Record<SiteType, string> = {
   stream_gauge: 'stream gauge',
   groundwater_well: 'well',
   rain_gauge: 'rain gauge',
+  snow_station: 'snow station',
+  reservoir: 'reservoir',
 }
 
 export function HuntGame({ sites }: { sites: SiteFeature[] }) {

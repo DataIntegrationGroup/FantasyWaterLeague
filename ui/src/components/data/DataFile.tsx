@@ -2,9 +2,16 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftIcon, DownloadIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import type { Site, SiteFeature, SiteType, SourceName } from '@/api/client'
+import {
+  getDrought,
+  type Site,
+  type SiteFeature,
+  type SiteType,
+  type SourceName,
+} from '@/api/client'
 import { type DataRow, getItem, getRows, itemUrl, type StacColumn } from '@/api/stac'
 import { RequestLine } from '@/components/data/RequestLine'
+import { DROUGHT_COLOR } from '@/components/MapOverlay'
 import { SiteIcon } from '@/components/SiteIcon'
 import { SiteMap } from '@/components/SiteMap'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -36,6 +43,14 @@ export function DataFile() {
     enabled: csv !== undefined,
     staleTime: 10 * 60_000,
   })
+  // A drought file's shapes go under its sites.
+  const week = collection === 'drought' ? file.data?.[0]?.week : undefined
+  const drought = useQuery({
+    queryKey: ['drought', week],
+    queryFn: () => getDrought(week),
+    enabled: week !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
   const sites = useMemo(() => sitesIn(file.data ?? []), [file.data])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const selected = sites.find((site) => site.id === selectedId) ?? null
@@ -43,7 +58,12 @@ export function DataFile() {
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row-reverse">
       <div className="h-[38%] shrink-0 lg:h-auto lg:min-w-0 lg:flex-1 lg:shrink">
-        <SiteMap sites={sites} selected={selected} onSelect={setSelectedId} />
+        <SiteMap
+          sites={sites}
+          selected={selected}
+          onSelect={setSelectedId}
+          overlay={drought.data ? { data: drought.data, color: DROUGHT_COLOR } : null}
+        />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto border-t p-4 lg:w-120 lg:flex-none lg:border-t-0 lg:border-r lg:p-6">
         <Link
@@ -119,9 +139,11 @@ function Rows({ rows, columns, sites, selected, onSelect }: RowsProps) {
     () => new Map(sites.map((site) => [keyOf(site.properties), site.id])),
     [sites],
   )
+  // A drought map has a level for each site in place of points.
+  const score = columns.some(({ name }) => name === 'level') ? 'level' : 'points'
   const ranked = useMemo(
-    () => [...rows].sort((a, b) => number(b.points) - number(a.points)),
-    [rows],
+    () => [...rows].sort((a, b) => number(b[score]) - number(a[score])),
+    [rows, score],
   )
   const term = search.trim().toLowerCase()
   const matches = ranked.filter((row) =>
@@ -156,7 +178,9 @@ function Rows({ rows, columns, sites, selected, onSelect }: RowsProps) {
             <TableRow>
               <TableHead>Site</TableHead>
               {weekly && <TableHead className="w-28">Week</TableHead>}
-              <TableHead className="w-18 text-right">Points</TableHead>
+              <TableHead className={score === 'level' ? 'w-40' : 'w-18 text-right'}>
+                {score === 'level' ? 'Drought' : 'Points'}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -180,9 +204,13 @@ function Rows({ rows, columns, sites, selected, onSelect }: RowsProps) {
                     </button>
                   </TableCell>
                   {weekly && <TableCell>{formatWeek(row.week)}</TableCell>}
-                  <TableCell className="text-right tabular-nums">
-                    {row.points ? number(row.points).toFixed(1) : 'None'}
-                  </TableCell>
+                  {score === 'level' ? (
+                    <TableCell>{row.drought}</TableCell>
+                  ) : (
+                    <TableCell className="text-right tabular-nums">
+                      {row.points ? number(row.points).toFixed(1) : 'None'}
+                    </TableCell>
+                  )}
                 </TableRow>
               )
             })}
@@ -192,7 +220,7 @@ function Rows({ rows, columns, sites, selected, onSelect }: RowsProps) {
           <p role="status">
             {matches.length === 0
               ? 'No sites match'
-              : `Showing ${Math.min(limit, matches.length)} of ${matches.length}, most points first`}
+              : `Showing ${Math.min(limit, matches.length)} of ${matches.length}, ${score === 'level' ? 'driest' : 'most points'} first`}
           </p>
           {matches.length > limit && (
             <Button size="sm" variant="outline" onClick={() => setLimit(limit + ROWS)}>

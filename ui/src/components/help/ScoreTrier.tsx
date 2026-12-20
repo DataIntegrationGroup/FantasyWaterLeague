@@ -1,10 +1,10 @@
 import { useId, useState } from 'react'
-import type { SiteType } from '@/api/client'
+import type { LineupType } from '@/api/client'
 import { StaffGage } from '@/components/replay/StaffGage'
 import { Slider } from '@/components/ui/slider'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { pointsFor } from '@/scoring'
-import { ALL_TYPES, SITE_TYPES } from '@/sites'
+import { LINEUP_TYPES, SITE_TYPES } from '@/sites'
 
 type Example = {
   start?: { label: string; min: number; max: number; value: number }
@@ -12,7 +12,7 @@ type Example = {
   unit: string
 }
 
-const EXAMPLES: Record<SiteType, Example> = {
+const EXAMPLES: Record<LineupType, Example> = {
   stream_gauge: {
     start: { label: 'Water on Monday at 5 PM', min: 0.2, max: 8, value: 4 },
     peak: { label: 'Highest water that week', min: 0.2, max: 8, value: 5.6 },
@@ -31,7 +31,7 @@ const EXAMPLES: Record<SiteType, Example> = {
 
 /** Move the water and see what it would score. */
 export function ScoreTrier() {
-  const [type, setType] = useState<SiteType>('stream_gauge')
+  const [type, setType] = useState<LineupType>('stream_gauge')
   return (
     <div className="flex flex-col gap-6">
       <ToggleGroup
@@ -39,10 +39,10 @@ export function ScoreTrier() {
         variant="outline"
         value={[type]}
         onValueChange={([next]) => {
-          if (next) setType(next as SiteType)
+          if (next) setType(next as LineupType)
         }}
       >
-        {ALL_TYPES.map((kind) => (
+        {LINEUP_TYPES.map((kind) => (
           <ToggleGroupItem key={kind} value={kind}>
             {SITE_TYPES[kind].shortLabel}
           </ToggleGroupItem>
@@ -53,7 +53,7 @@ export function ScoreTrier() {
   )
 }
 
-function Trier({ type }: { type: SiteType }) {
+function Trier({ type }: { type: LineupType }) {
   const example = EXAMPLES[type]
   const [start, setStart] = useState(example.start?.value ?? 0)
   const [peak, setPeak] = useState(example.peak.value)
@@ -83,7 +83,7 @@ function Trier({ type }: { type: SiteType }) {
   )
 }
 
-function explain(type: SiteType, start: number, peak: number, points: number): string {
+function explain(type: LineupType, start: number, peak: number, points: number): string {
   if (points === 100) return 'No site earns more than 100 in a week.'
   if (type === 'rain_gauge') return `${peak.toFixed(1)} inches, at 10 points an inch.`
   if (points === 0) return "The water didn't rise, so it earns nothing. It never loses points."
@@ -133,7 +133,7 @@ function Scene({
   peak,
   max,
 }: {
-  type: SiteType
+  type: LineupType
   start: number
   peak: number
   max: number

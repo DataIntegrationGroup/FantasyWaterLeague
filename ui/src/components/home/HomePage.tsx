@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { getReplays, type SiteFeature, type SiteType, type SourceName } from '@/api/client'
+import { getReplays, type LineupType, type SiteFeature, type SourceName } from '@/api/client'
 import { FloodDemo } from '@/components/home/FloodDemo'
 import { RisingNow } from '@/components/home/RisingNow'
 import { SiteIcon } from '@/components/SiteIcon'
 import { Button } from '@/components/ui/button'
-import { ALL_TYPES, SITE_TYPES } from '@/sites'
+import { LINEUP_TYPES, SITE_TYPES } from '@/sites'
 
 type Props = { sites: SiteFeature[]; onSelectSite: (siteId: number) => void }
 
@@ -21,7 +21,7 @@ export function HomePage({ sites, onSelectSite }: Props) {
         intro="You build a lineup of twelve monitoring sites around New Mexico. They score when there's more water than when the week began."
       >
         <ul className="grid gap-8 sm:grid-cols-3">
-          {ALL_TYPES.map((type) => (
+          {LINEUP_TYPES.map((type) => (
             <Player key={type} type={type} sites={sites} />
           ))}
         </ul>
@@ -147,7 +147,7 @@ function Hero() {
   )
 }
 
-const SCORING: Record<SiteType, { many: string; text: string }> = {
+const SCORING: Record<LineupType, { many: string; text: string }> = {
   stream_gauge: {
     many: 'stream gauges',
     text: 'A point for each percent the stream rises. Pick six. They can be quiet for weeks, then jump in a storm.',
@@ -162,7 +162,7 @@ const SCORING: Record<SiteType, { many: string; text: string }> = {
   },
 }
 
-function Player({ type, sites }: { type: SiteType; sites: SiteFeature[] }) {
+function Player({ type, sites }: { type: LineupType; sites: SiteFeature[] }) {
   const count = sites.filter((site) => site.properties.site_type === type).length
   const { many, text } = SCORING[type]
   return (
@@ -227,6 +227,16 @@ const SOURCES: { source: SourceName; name: string; text: string }[] = [
     name: 'National Weather Service',
     text: 'Hourly rain from stations at airports.',
   },
+  {
+    source: 'snotel',
+    name: 'Natural Resources Conservation Service',
+    text: 'Mountain stations that weigh the snow, to say how much water it holds.',
+  },
+  {
+    source: 'usbr',
+    name: 'Bureau of Reclamation',
+    text: 'The water stored each day in Elephant Butte, Navajo and three more reservoirs. The Army Corps of Engineers sends Abiquiu.',
+  },
 ]
 
 const UNDERNEATH = [
@@ -247,6 +257,18 @@ const UNDERNEATH = [
     to: '/wells',
     tool: 'Ocotillo and Weaver',
     text: "The Bureau's own data services, which bring measurements from many agencies together.",
+  },
+  {
+    act: 'Look back at a reservoir',
+    to: '/sites',
+    tool: 'OGC API EDR',
+    text: 'A standard way to ask for measurements by place and time. It draws the long charts for reservoirs and snow.',
+  },
+  {
+    act: 'Lay a drought map over the sites',
+    to: '/sites',
+    tool: 'PostGIS',
+    text: 'A database that knows geography, so it can say which basin a site is in and how dry it is there.',
   },
   {
     act: 'Check where it all runs',

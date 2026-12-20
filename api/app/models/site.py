@@ -13,12 +13,17 @@ class SourceName(StrEnum):
     OCOTILLO = "ocotillo"
     NWS = "nws"
     COCORAHS = "cocorahs"
+    SNOTEL = "snotel"
+    USACE = "usace"
+    USBR = "usbr"
 
 
 class SiteType(StrEnum):
     STREAM_GAUGE = "stream_gauge"
     GROUNDWATER_WELL = "groundwater_well"
     RAIN_GAUGE = "rain_gauge"
+    SNOW_STATION = "snow_station"
+    RESERVOIR = "reservoir"
 
 
 def str_enum(enum: type[StrEnum]) -> Enum:
@@ -44,7 +49,8 @@ class Site(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     source: Mapped[SourceName] = mapped_column(str_enum(SourceName))
     source_id: Mapped[str]
-    # The source's time series, where a location can carry more than one (USGS).
+    # What the source needs to find the series, if the ID isn't enough. For USGS and
+    # reservoirs it is the time series, and for SNOTEL the station's UTC offset.
     series_id: Mapped[str | None]
     site_type: Mapped[SiteType] = mapped_column(str_enum(SiteType), index=True)
     name: Mapped[str]

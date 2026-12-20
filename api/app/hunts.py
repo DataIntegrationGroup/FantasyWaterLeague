@@ -93,6 +93,8 @@ TYPE_NAMES = {
     SiteType.STREAM_GAUGE: "stream gauge",
     SiteType.GROUNDWATER_WELL: "well",
     SiteType.RAIN_GAUGE: "rain gauge",
+    SiteType.SNOW_STATION: "snow station",
+    SiteType.RESERVOIR: "reservoir",
 }
 
 

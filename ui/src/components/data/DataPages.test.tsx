@@ -52,6 +52,13 @@ const SITE = {
   ],
 }
 
+const AREA = {
+  id: 'river_basin-upper-rio-grande',
+  time: null,
+  properties: { title: 'Upper Rio Grande', description: 'River basin in New Mexico.' },
+  links: [{ rel: 'related', href: 'https://example.org/sites?river_basin=Upper' }],
+}
+
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -63,15 +70,17 @@ beforeEach(() => {
     vi.fn(async (url: string) => {
       const body = url.includes('/ogcapi/collections/sites/')
         ? { features: [SITE], numberMatched: 1 }
-        : url.includes('/ogcapi/collections/seasons/')
-          ? { features: [], numberMatched: 0 }
-          : url.includes('/ogcapi/')
-            ? { features: [RECORD], numberMatched: 1 }
-            : url.includes('/items/')
-              ? ITEM
-              : url.includes('/sites')
-                ? { type: 'FeatureCollection', features: [] }
-                : null
+        : url.includes('/ogcapi/collections/areas/')
+          ? { features: [AREA], numberMatched: 1 }
+          : url.includes('/ogcapi/collections/seasons/')
+            ? { features: [], numberMatched: 0 }
+            : url.includes('/ogcapi/')
+              ? { features: [RECORD], numberMatched: 1 }
+              : url.includes('/items/')
+                ? ITEM
+                : url.includes('/sites')
+                  ? { type: 'FeatureCollection', features: [] }
+                  : null
       return { ok: true, json: async () => body, text: async () => CSV }
     }),
   )
@@ -116,6 +125,14 @@ it('offers each site and the list of all of them to download', async () => {
   const pecos = await screen.findByRole('link', { name: 'CSV for Pecos River near Pecos' })
   expect(pecos.getAttribute('href')).toBe('https://files.example/pecos.csv')
   expect(await screen.findByRole('link', { name: 'CSV for all sites' })).toBeTruthy()
+})
+
+it('lists basins with the way to their sites, and no dates', async () => {
+  renderAt('/data')
+  fireEvent.click(await screen.findByRole('button', { name: 'Basins and aquifers' }))
+  const sites = await screen.findByRole('link', { name: 'Sites in Upper Rio Grande' })
+  expect(sites.getAttribute('href')).toBe('https://example.org/sites?river_basin=Upper')
+  expect(screen.queryByLabelText('From')).toBeNull()
 })
 
 it('opens a file and shows a site picked on the map', async () => {

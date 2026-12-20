@@ -32,6 +32,10 @@ def summarize(*values: float) -> GameReadings:
     [
         (STREAM, [4.0, 5.0, 4.5], 25),
         (STREAM, [4.0, 3.0], 0),
+        (SiteType.RESERVOIR, [400_000, 410_000], 2.5),
+        # Snow that melts doesn't cost anything.
+        (SiteType.SNOW_STATION, [2.0, 3.5], 15),
+        (SiteType.SNOW_STATION, [2.0, 0.5], 0),
         # Pecos River below Sumner Dam, the week of 14 December 2026.
         (STREAM, [0.07, 0.06, 0.52], 45),
         (STREAM, [-0.03, 0.17], 20),
@@ -171,3 +175,12 @@ def test_the_outlook_compares_weeks_and_follows_the_game(
     assert outlook["forecast"] is None
     assert outlook["game"]["slots"][0] == 10.5
     assert outlook["game"]["points"][-1] == 5.0
+
+
+def test_summarize_makes_every_number_a_float() -> None:
+    # Reservoirs send 400000 one day and 400000.5 the next. Postgres takes one kind.
+    window = game_window(datetime(2026, 12, 16, tzinfo=UTC))
+    days = [window.start + timedelta(days=1), window.start + timedelta(days=2)]
+    readings = [Reading(1, days[0], 400_000), Reading(1, days[1], 400_000.5)]
+    summary = summarize_game(SiteType.RESERVOIR, readings, window)
+    assert {type(slot) for slot in summary.slots if slot} == {float}

@@ -5,10 +5,13 @@ import { LayerSelector, PointSwatch } from '@/components/ui/layer-selector'
 import { ALL_TYPES, SITE_TYPES } from '@/sites'
 
 const MAX_RESULTS = 8
-const swatch = (type: SiteType) => ({
-  color: `var(--${SITE_TYPES[type].color})`,
-  strokeColor: 'var(--background)',
-})
+/** The same dot as on the map, where snow stations are rings. */
+const swatch = (type: SiteType) => {
+  const color = `var(--${SITE_TYPES[type].color})`
+  return type === 'snow_station'
+    ? { color: 'var(--background)', strokeColor: color }
+    : { color, strokeColor: 'var(--background)' }
+}
 
 type Props = {
   sites: SiteFeature[]
@@ -18,10 +21,14 @@ type Props = {
   onToggleType: (type: SiteType) => void
   onSearch: (search: string) => void
   onSelect: (siteId: number) => void
+  /** On a phone, the layers stay closed until asked for, to leave room for the map. */
+  open: boolean
+  onToggleOpen: () => void
 }
 
 export function SiteFilters(props: Props) {
-  const { sites, matches, types, search, onToggleType, onSearch, onSelect } = props
+  const { sites, matches, types, search, onToggleType, onSearch, onSelect, open, onToggleOpen } =
+    props
   const options = ALL_TYPES.map((type) => {
     const count = sites.filter((site) => site.properties.site_type === type).length
     return { id: type, title: `${SITE_TYPES[type].label} (${count})`, style: swatch(type) }
@@ -60,12 +67,23 @@ export function SiteFilters(props: Props) {
           </li>
         </ul>
       )}
-      <LayerSelector
-        aria-label="Site types"
-        options={options}
-        value={types}
-        onToggle={(id) => onToggleType(id as SiteType)}
-      />
+      <Button
+        variant="outline"
+        size="sm"
+        className="sm:hidden"
+        aria-expanded={open}
+        onClick={onToggleOpen}
+      >
+        {open ? 'Hide layers' : 'Choose layers'}
+      </Button>
+      <div className={open ? '' : 'max-sm:hidden'}>
+        <LayerSelector
+          aria-label="Site types"
+          options={options}
+          value={types}
+          onToggle={(id) => onToggleType(id as SiteType)}
+        />
+      </div>
     </div>
   )
 }

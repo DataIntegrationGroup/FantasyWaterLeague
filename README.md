@@ -85,6 +85,9 @@ then pulls new readings every hour and refreshes the catalog once a day.
 | [USGS Water Data API](https://api.waterdata.usgs.gov/docs/ogcapi/) | New Mexico stream gauges, wells and rain gauges that reported in the last 30 days | Gage height, depth to water, rain, every 5 to 60 minutes |
 | [Ocotillo](https://ocotillo-api.newmexicowaterdata.org/ogcapi) | Actively monitored Bureau wells measured in the last 400 days | Depth to water, by hand, once or twice a year |
 | [NWS API](https://www.weather.gov/documentation/services-web-api) | Airport stations with a working rain sensor | Hourly rain |
+| [SNOTEL](https://wcc.sc.egov.usda.gov/awdbRestApi/swagger-ui/index.html) | Every NRCS snow station in New Mexico | Water in the snow, daily, for ten winters |
+| [RISE](https://data.usbr.gov/rise-api) | Elephant Butte, Caballo, El Vado, Heron and Navajo, from the Bureau of Reclamation | Water stored, daily, back to 1915 |
+| [CWMS](https://cwms-data.usace.army.mil/cwms-data/swagger-ui.html) | Abiquiu, from the Army Corps of Engineers | Water stored, daily, since 2011 |
 | [CoCoRaHS](https://data.cocorahs.org/export/) | Volunteer gauges that reported in the last 30 days | Daily rain |
 
 ```bash
@@ -103,6 +106,25 @@ Site pages for wells also show the well's long record of hand measurements, read
 the [Weaver API](https://weaver-api.newmexicowaterdata.org) when the page opens. Weaver has
 no stream or rain readings, and its well levels are too far apart to score.
 
+Snow stations and reservoirs are on the map, score in the current game and have files. They
+can't be in a season's lineup, because every past week is in summer 2026.
+
+### Basins, aquifers and drought
+
+After each pass, `api/app/areas.py` loads maps to lay over the sites:
+
+- River basins, declared groundwater basins and aquifers, from the Office of the State Engineer,
+  once a month
+- The weekly [U.S. Drought Monitor](https://droughtmonitor.unl.edu) map around New Mexico, back to
+  the first past week
+
+PostGIS finds the sites in each shape. The map page can show any of them, and
+`GET /api/v1/drought?week=2026-07-07` returns one drought map as GeoJSON. To load them now:
+
+```bash
+docker compose exec ingest python -m app.areas
+```
+
 ## Scoring
 
 A game runs from Monday 5 PM to Saturday 5 PM, Mountain Time.
@@ -112,6 +134,8 @@ A game runs from Monday 5 PM to Saturday 5 PM, Mountain Time.
 | Stream gauge | Percent the stream rose, from its first reading of the game to its highest. Streams that start below 1 ft count as starting at 1 ft. |
 | Groundwater well | Percent the depth to water shrank, from the first reading to the shallowest |
 | Rain gauge | 10 per inch |
+| Snow station | 10 per inch of water the snow gained, from the first reading to the highest |
+| Reservoir | Percent the storage rose, from the first reading to the highest |
 
 No site earns more than 100 points a game, so one bad sensor can't decide it.
 
@@ -186,13 +210,13 @@ rules for their pictures only.
 
 ## Game files and STAC
 
-Every site's readings, every past week and every finished season are written as GeoParquet and
+Every site's readings, every past week, every finished season and every drought map are written as GeoParquet and
 CSV, and listed in a [STAC](https://stacspec.org) API. Seasons show the lineup, points and bets, but not whose
 they are. `api/app/exports.py` writes them. A site's
 file holds all the league has: recent readings, three-hour steps for the past weeks, and for
 wells the hand measurements from Weaver, marked by `kind`. `sites/all-sites` lists the sites
 and where each one's file is. All site files share the same columns, so a folder of them reads
-as one table. To try it locally:
+as one table. A drought map has two files: the level at every site, and the shapes themselves. To try it locally:
 
 ```bash
 docker compose --profile stac up --build
@@ -210,7 +234,7 @@ behind each view. It reads the public STAC API unless `VITE_STAC_URL` in `ui/.en
 ## Records
 
 `/ogcapi` is the league's catalog: [OGC API - Records](https://docs.ogc.org/is/20-004r1/20-004r1.html)
-of its sites, games and seasons, served by [pygeoapi](https://pygeoapi.io) inside the API. It is
+of its sites, basins, aquifers, drought maps, games and seasons, served by [pygeoapi](https://pygeoapi.io) inside the API. It is
 open to anyone, and holds only what is public already. Open http://localhost:8000/ogcapi in a
 browser for its web pages, or search it:
 
@@ -225,6 +249,7 @@ curl 'http://localhost:8000/ogcapi/collections/sites/items?type=stream_gauge&q=t
 | `datetime` | Whose readings cover this day or range |
 | `type`, `ids`, `externalIds` | With any of these values, separated by commas |
 | `provider`, `parameter`, `unit` | With this value (sites only) |
+| `river_basin`, `groundwater_basin`, `aquifer`, `drought` | In this place or drought level (sites only) |
 
 The site picker and the Data page search it, and site cards are drawn from it. `api/app/records.py`
 makes the records and answers searches, and `api/app/ogcapi.py` sets pygeoapi up. Records of games
@@ -235,6 +260,21 @@ each leads to a file that exists. Set
 USGS says when each site's readings start, and the start for other wells is their first hand
 measurement. NWS and CoCoRaHS don't say, so those records have no time, and a search by
 `datetime` leaves them out.
+
+## Readings over time
+
+`/ogcapi` also serves readings as time series, with
+[OGC API - Environmental Data Retrieval](https://docs.ogc.org/is/19-086r6/19-086r6.html). There is
+a collection for each kind of site: `reservoirs`, `snowpack`, `streams`, `wells` and `rain`. Ask for
+one site by the ID in its record, for a box, or for any polygon:
+
+```bash
+curl 'http://localhost:8000/ogcapi/collections/reservoirs/locations/usbr-323-reservoir?datetime=1915-01-01/2015-01-01'
+curl 'http://localhost:8000/ogcapi/collections/snowpack/cube?bbox=-106,35,-105,37&datetime=2026-12-01/..'
+```
+
+Answers are CoverageJSON, with at most 100,000 readings each. `api/app/readings.py` writes them.
+The long charts of reservoirs and snow stations on the map are drawn from these.
 
 ## Google Cloud
 

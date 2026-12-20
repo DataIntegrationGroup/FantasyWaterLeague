@@ -1,8 +1,8 @@
 import { ArrowRightIcon, PlusIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { Outlook, Site, SiteType } from '@/api/client'
+import type { LineupType, Outlook, Site } from '@/api/client'
 import { SiteIcon } from '@/components/SiteIcon'
-import { ALL_TYPES, SITE_TYPES } from '@/sites'
+import { LINEUP_TYPES, SITE_TYPES } from '@/sites'
 
 export type Slot = {
   site: Site
@@ -13,16 +13,16 @@ export type Slot = {
 }
 
 type Props = {
-  size: Record<SiteType, number>
+  size: Record<LineupType, number>
   slots: Slot[]
-  onAdd?: (type: SiteType) => void
+  onAdd?: (type: LineupType) => void
 }
 
 /** The whole lineup at once, one place per site. Empty places open the list to pick from. */
 export function LineupBoard({ size, slots, onAdd }: Props) {
   return (
     <div className="flex flex-col gap-6">
-      {ALL_TYPES.map((type) => {
+      {LINEUP_TYPES.map((type) => {
         const filled = slots.filter(({ site }) => site.site_type === type)
         const empty = Math.max(size[type] - filled.length, 0)
         return (

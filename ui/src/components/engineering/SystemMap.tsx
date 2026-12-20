@@ -30,6 +30,26 @@ const PARTS = {
     about: 'Daily rain from volunteers, who read their own gauges at about 7 in the morning.',
     code: 'api/app/sources/cocorahs.py',
   },
+  snotel: {
+    name: 'SNOTEL',
+    tech: 'JSON API',
+    about: 'Water in the snow at mountain stations, once a day, for the last ten winters.',
+    code: 'api/app/sources/snotel.py',
+  },
+  reservoirs: {
+    name: 'Reservoirs',
+    tech: 'JSON APIs',
+    about:
+      'Water stored in six reservoirs, once a day. The Bureau of Reclamation runs five, and the Army Corps of Engineers runs Abiquiu. Elephant Butte goes back to 1915.',
+    code: 'api/app/sources/reservoirs.py',
+  },
+  maps: {
+    name: 'Maps',
+    tech: 'GeoJSON',
+    about:
+      "Basins and aquifers from the Office of the State Engineer, refreshed once a month, and each week's U.S. Drought Monitor map.",
+    code: 'api/app/areas.py',
+  },
   ingest: {
     name: 'Ingestion worker',
     tech: 'Python',
@@ -66,11 +86,11 @@ const PARTS = {
     code: 'stac/',
   },
   records: {
-    name: 'Records',
-    tech: 'OGC API, pygeoapi',
+    name: 'Open standards',
+    tech: 'OGC APIs, pygeoapi',
     about:
-      'A catalog of every site, game and season, open to anyone, that can be searched by words, place and time. The site picker and the Data page search it. Sites come from the database, and each game or season links to its file.',
-    code: 'api/app/records.py',
+      'Two public APIs. Records is a catalog of every site, basin and data file, searched by words, place and time. Environmental Data Retrieval gives the readings over time. The site picker, the Data page and the long charts use them.',
+    code: 'api/app/ogcapi.py',
   },
   pages: {
     name: 'Web pages',
@@ -112,6 +132,9 @@ export function SystemMap() {
           {box('ocotillo')}
           {box('nws')}
           {box('cocorahs')}
+          {box('snotel')}
+          {box('reservoirs')}
+          {box('maps', 'col-span-2')}
         </div>
         <Arrow>new readings, every hour</Arrow>
         {box('ingest', 'w-full')}

@@ -6,6 +6,8 @@ import { Downloads } from '@/components/data/Downloads'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatWeek, SITE_TYPES, SOURCE_LABELS } from '@/sites'
 
+const UNITS: Record<string, string> = { ft: 'feet', in: 'inches', 'acre-ft': 'acre-feet' }
+
 /** Who measures a site, what, and since when, from its record in the catalog. */
 export function SiteCard({ site }: { site: Site }) {
   const record = useQuery({
@@ -28,11 +30,17 @@ export function SiteCard({ site }: { site: Site }) {
         <Fact name="Measured by">{about?.provider ?? SOURCE_LABELS[site.source]}</Fact>
         <Fact name="Measures">
           {about?.parameter ?? SITE_TYPES[site.site_type].measures}, in{' '}
-          {site.unit === 'ft' ? 'feet' : 'inches'}
+          {UNITS[site.unit] ?? site.unit}
         </Fact>
         {record.isSuccess && (
           <Fact name="Readings online since">{began ? formatWeek(began) : 'Not published'}</Fact>
         )}
+        {about?.river_basin && <Fact name="River basin">{about.river_basin}</Fact>}
+        {about?.groundwater_basin && (
+          <Fact name="Groundwater basin">{about.groundwater_basin}</Fact>
+        )}
+        {about?.aquifer && <Fact name="On the aquifer map">{about.aquifer}</Fact>}
+        {about?.drought && <Fact name="Drought there now">{about.drought}</Fact>}
         <Fact name="Site ID">{site.source_id}</Fact>
         {downloads.length > 0 && (
           <Fact name="Readings to download">

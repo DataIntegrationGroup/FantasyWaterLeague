@@ -5,9 +5,9 @@ import { useNavigate } from 'react-router'
 import {
   getReplayOptions,
   getStartingPool,
+  type LineupType,
   type ReplayOptions,
   type Site,
-  type SiteType,
   startReplay,
 } from '@/api/client'
 import type { Bets } from '@/components/replay/BetPicker'
@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ALL_TYPES, formatWeek, SITE_TYPES } from '@/sites'
+import { formatWeek, LINEUP_TYPES, SITE_TYPES } from '@/sites'
 
 export function NewReplay({ sites }: { sites: Map<number, Site> }) {
   const options = useQuery({
@@ -55,7 +55,7 @@ function FirstWeek({ options, sites }: { options: ReplayOptions; sites: Map<numb
   const [step, setStep] = useState<PlanStep>('Lineup')
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [bets, setBets] = useState<Bets>(new Map())
-  const [picking, setPicking] = useState<SiteType | null>(null)
+  const [picking, setPicking] = useState<LineupType | null>(null)
   const choices = useQuery({
     queryKey: ['replay-pool', start.week],
     queryFn: () => getStartingPool(start.week),
@@ -75,10 +75,10 @@ function FirstWeek({ options, sites }: { options: ReplayOptions; sites: Map<numb
   })
 
   const pool = joinPool(choices.data?.sites ?? [], sites)
-  const ofType = (type: SiteType) => pool.filter(({ site }) => site.site_type === type)
-  const countOf = (type: SiteType, from = picked) =>
+  const ofType = (type: LineupType) => pool.filter(({ site }) => site.site_type === type)
+  const countOf = (type: LineupType, from = picked) =>
     ofType(type).filter(({ site }) => from.has(site.id)).length
-  const size = ALL_TYPES.reduce((sum, type) => sum + options.lineup[type], 0)
+  const size = LINEUP_TYPES.reduce((sum, type) => sum + options.lineup[type], 0)
 
   function toggle(siteId: number) {
     const next = new Set(picked)
@@ -92,7 +92,7 @@ function FirstWeek({ options, sites }: { options: ReplayOptions; sites: Map<numb
 
   function fillAtRandom() {
     const next = new Set(picked)
-    for (const type of ALL_TYPES) {
+    for (const type of LINEUP_TYPES) {
       const open = ofType(type).filter(({ site }) => !picked.has(site.id))
       for (const { site } of shuffle(open).slice(0, options.lineup[type] - countOf(type))) {
         next.add(site.id)

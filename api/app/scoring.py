@@ -1,7 +1,8 @@
 """Scoring rules. Pure functions, so a rule can change without touching the rest.
 
-Streams and wells earn a point for each percent they rose above where they started the
-game, at their highest. Rain gauges earn 10 points an inch. No site earns more than 100.
+Streams, wells and reservoirs earn a point for each percent they rose above where they
+started the game, at their highest. Rain gauges earn 10 points an inch, and snow
+stations the same for each inch of water their snow gained. No site earns more than 100.
 """
 
 from collections.abc import Iterable
@@ -81,7 +82,8 @@ def summarize(
 ) -> Summary | None:
     """Boil a site's readings down to one game. None if it had none then."""
     values = {
-        reading.observed_at: reading.value
+        # Sources send whole numbers as integers, and Postgres wants one or the other.
+        reading.observed_at: float(reading.value)
         for reading in readings
         if window.start < reading.observed_at <= window.end
     }
@@ -95,6 +97,8 @@ def summarize(
         SiteType.RAIN_GAUGE: sum,
         SiteType.STREAM_GAUGE: max,
         SiteType.GROUNDWATER_WELL: min,
+        SiteType.SNOW_STATION: max,
+        SiteType.RESERVOIR: max,
     }[site_type]
     return Summary(
         GameReadings(
@@ -127,7 +131,7 @@ def running_points(
 def points(site_type: SiteType, readings: GameReadings) -> float:
     """Points for one site. Never negative: a falling site earns nothing."""
     swing = change(site_type, readings)
-    if site_type == SiteType.RAIN_GAUGE:
+    if site_type in (SiteType.RAIN_GAUGE, SiteType.SNOW_STATION):
         earned = swing * POINTS_PER_INCH
     else:
         earned = 100 * swing / max(readings.first, MIN_BASE_FT)
@@ -135,11 +139,11 @@ def points(site_type: SiteType, readings: GameReadings) -> float:
 
 
 def change(site_type: SiteType, readings: GameReadings) -> float:
-    """What points are paid for: feet the water rose, or inches of rain."""
+    """What points are paid for, in the site's unit: how far it rose, or rain."""
     match site_type:
         case SiteType.RAIN_GAUGE:
             return readings.total
-        case SiteType.STREAM_GAUGE:
+        case SiteType.STREAM_GAUGE | SiteType.SNOW_STATION | SiteType.RESERVOIR:
             return readings.highest - readings.first
         case SiteType.GROUNDWATER_WELL:
             # Wells report depth to water, so the water is highest at the least depth.

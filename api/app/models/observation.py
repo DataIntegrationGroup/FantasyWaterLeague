@@ -11,7 +11,8 @@ class Observation(Base):
 
     Stream gauges: gage height (ft). Wells: depth to water below ground surface (ft),
     so a rising water table is a falling value. Rain gauges: rain that fell in one
-    reporting interval (in), so a total is the sum of the rows.
+    reporting interval (in), so a total is the sum of the rows. Snow stations: the water
+    in the snow on the ground (in). Reservoirs: the water stored (acre-ft).
     """
 
     __tablename__ = "observation"

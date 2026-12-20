@@ -1,6 +1,6 @@
 import { type PointerEvent, useState } from 'react'
 import type { SiteType, Slots } from '@/api/client'
-import { formatHour, SITE_TYPES } from '@/sites'
+import { formatAmount, formatHour, SITE_TYPES } from '@/sites'
 
 const SLOT_MS = 3 * 60 * 60 * 1000
 // The game starts at 5 PM, so the first midnight is 7 hours in, out of 120.
@@ -24,7 +24,6 @@ type Props = {
 /** Water level, or rain so far, over one game. Up is always more water. */
 export function Hydrograph({ type, start, measured = [], forecast, steps }: Props) {
   const [hovered, setHovered] = useState<number | null>(null)
-  const unit = type === 'rain_gauge' ? 'in' : 'ft'
   const shown = toLevels(type, measured.slice(0, steps))
   const expected = toLevels(type, forecast ?? [])
   const values = [...shown, ...expected].filter((value) => value !== null)
@@ -53,7 +52,7 @@ export function Hydrograph({ type, start, measured = [], forecast, steps }: Prop
   }
 
   const level = (value: number | null | undefined) =>
-    value === null || value === undefined ? null : `${value.toFixed(2)} ${unit}`
+    value === null || value === undefined ? null : formatAmount(type, value)
   const at = hovered ?? (last >= 0 ? last : null)
   const readout =
     at === null

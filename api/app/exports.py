@@ -1,4 +1,4 @@
-"""Sites, games and finished seasons as files to analyze, listed in the STAC API.
+"""Sites, games, seasons and drought maps as files, listed in the STAC API.
 
     python -m app.exports
 
@@ -8,7 +8,8 @@ pgSTAC if the database has it (see stac/). The ingest worker runs it after each 
 A site's file has every reading the league holds, and for a well its long record of hand
 measurements. One more file lists all the sites. A game is one past week: what every
 site measured and earned. A season is the lineup and bets one player made over several
-games. Seasons don't say whose they are.
+games. Seasons don't say whose they are. A drought map has the level at every site, and
+a second file of the map itself.
 """
 
 import csv
@@ -19,7 +20,7 @@ import struct
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import batched, chain, groupby
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -30,8 +31,11 @@ from pyarrow import fs
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.areas import DROUGHT_LEVELS, drought_weeks, site_areas, site_drought
 from app.db import get_engine
 from app.models import (
+    AreaKind,
+    DroughtArea,
     Observation,
     Replay,
     ReplayBet,
@@ -59,7 +63,11 @@ TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.2.0/schema.json"
 SITE_FIELDS = [
     ("source", pa.string(), "Who measures the site"),
     ("source_id", pa.string(), "The source's ID for the site"),
-    ("site_type", pa.string(), "stream_gauge, groundwater_well or rain_gauge"),
+    (
+        "site_type",
+        pa.string(),
+        "stream_gauge, groundwater_well, rain_gauge, snow_station or reservoir",
+    ),
     ("name", pa.string(), "The source's name for the site"),
     ("url", pa.string(), "The site's page at the source"),
 ]
@@ -81,7 +89,12 @@ GAME_FIELDS = [
 ]
 HISTORY_FIELDS = [
     ("time", pa.timestamp("ms", "UTC"), "When it was measured"),
-    ("value", pa.float64(), "Gage height or depth to water in feet, or rain in inches"),
+    (
+        "value",
+        pa.float64(),
+        "Gage height or depth to water in feet, rain in inches, water in the snow in"
+        " inches, or water stored in acre-feet",
+    ),
     ("unit", pa.string(), "Unit of the value"),
     (
         "kind",
@@ -105,10 +118,28 @@ SITE_LIST_FIELDS = [
     ),
     ("well_depth", pa.float64(), "Feet to the bottom of the well, if known"),
     ("aquifer", pa.string(), "What the well draws from, if known"),
+    ("river_basin", pa.string(), "The State Engineer's river basin it is in"),
+    ("groundwater_basin", pa.string(), "The declared groundwater basin it is in"),
+    ("mapped_aquifer", pa.string(), "What the state's aquifer map shows there"),
     ("rows", pa.int64(), "Rows in the site's own file"),
     ("first_time", pa.timestamp("ms", "UTC"), "The earliest time in its file"),
     ("last_time", pa.timestamp("ms", "UTC"), "The latest time in its file"),
     ("geoparquet", pa.string(), "The site's own file"),
+]
+DROUGHT_FIELDS = [
+    ("week", pa.date32(), "The Tuesday the map describes"),
+    *SITE_FIELDS,
+    (
+        "level",
+        pa.int32(),
+        "0, abnormally dry, to 4, exceptional drought. Null if neither",
+    ),
+    ("drought", pa.string(), "The level's name, or None"),
+]
+DROUGHT_MAP_FIELDS = [
+    ("week", pa.date32(), "The Tuesday the map describes"),
+    ("level", pa.int32(), "0, abnormally dry, to 4, exceptional drought"),
+    ("drought", pa.string(), "The level's name"),
 ]
 SEASON_FIELDS = [
     ("turn", pa.int32(), "The week of the season, from 1"),
@@ -136,6 +167,15 @@ COLLECTIONS = {
         " for the past weeks it plays, and decades of hand measurements for wells."
         " Readings are provisional. The item all-sites lists every site in one file.",
     ),
+    "drought": (
+        "Drought maps",
+        "One week of the U.S. Drought Monitor each, around New Mexico: the map, and the"
+        " level it shows at every site in Fantasy Water League. The U.S. Drought"
+        " Monitor is jointly produced by the National Drought Mitigation Center at the"
+        " University of Nebraska-Lincoln, the United States Department of Agriculture"
+        " and the National Oceanic and Atmospheric Administration. Map courtesy of"
+        " NDMC.",
+    ),
     "games": (
         "Games",
         "One past week each. What every New Mexico stream gauge, well and rain gauge in"
@@ -162,6 +202,8 @@ class Export:
     fields: list[tuple[str, pa.DataType, str]]
     # Each with its values by column, and "lon" and "lat".
     rows: list[dict[str, Any]]
+    # A second file: areas, as GeoParquet.
+    shapes: bytes | None = None
 
 
 MOUNTAIN = ZoneInfo("America/Denver")
@@ -178,6 +220,7 @@ def sites(session: Session, base: str) -> Iterable[Export]:
         by_hand = None
     listed = []
     complete = True
+    inside = site_areas(session)
     found = session.execute(
         select(Site, func.ST_X(Site.geom), func.ST_Y(Site.geom))
         .where(Site.is_active)
@@ -222,6 +265,9 @@ def sites(session: Session, base: str) -> Iterable[Export]:
                 "measured_since": min(filter(None, begins), default=None),
                 "well_depth": well and well.well_depth,
                 "aquifer": well and well.aquifer,
+                "river_basin": inside[site.id].get(AreaKind.RIVER_BASIN),
+                "groundwater_basin": inside[site.id].get(AreaKind.GROUNDWATER_BASIN),
+                "mapped_aquifer": inside[site.id].get(AreaKind.AQUIFER),
                 "rows": len(history),
                 "first_time": start,
                 "last_time": end,
@@ -276,6 +322,67 @@ def _history(
             if value is not None
         ]
     return sorted(rows, key=lambda row: row["time"])
+
+
+def drought(session: Session) -> Iterable[Export]:
+    """What each drought map shows at the sites, and the map."""
+    found = session.execute(
+        select(Site, func.ST_X(Site.geom), func.ST_Y(Site.geom))
+        .where(Site.is_active)
+        .order_by(Site.source, Site.source_id, Site.site_type)
+    ).all()
+    if not found:
+        return
+    for week in drought_weeks(session):
+        levels = site_drought(session, week)
+        rows = []
+        for site, lon, lat in found:
+            level = levels.get(site.id)
+            rows.append(
+                {
+                    **_site_values(site, lon, lat),
+                    "week": week,
+                    "level": level,
+                    "drought": DROUGHT_LEVELS.get(level, "None"),
+                }
+            )
+        start = datetime.combine(week, time(12), UTC)
+        yield Export(
+            "drought",
+            f"drought-{week}",
+            f"Drought map for {week:%B} {week.day}, {week.year}",
+            start,
+            start + timedelta(days=7),
+            DROUGHT_FIELDS,
+            rows,
+            shapes=_drought_shapes(session, week),
+        )
+
+
+def _drought_shapes(session: Session, week: date) -> bytes:
+    areas = session.execute(
+        select(
+            DroughtArea.level,
+            func.ST_AsBinary(DroughtArea.geom),
+            func.ST_XMin(DroughtArea.geom),
+            func.ST_YMin(DroughtArea.geom),
+            func.ST_XMax(DroughtArea.geom),
+            func.ST_YMax(DroughtArea.geom),
+        )
+        .where(DroughtArea.week == week)
+        .order_by(DroughtArea.level)
+    ).all()
+    rows = [
+        {
+            "week": week,
+            "level": level,
+            "drought": DROUGHT_LEVELS[level],
+            "geometry": bytes(shape),
+        }
+        for level, shape, *_ in areas
+    ]
+    box = _around([list(area[2:]) for area in areas])
+    return _geoparquet(DROUGHT_MAP_FIELDS, rows, "MultiPolygon", box)
 
 
 def games(session: Session) -> Iterable[Export]:
@@ -394,11 +501,21 @@ def _site_values(site: Site, lon: float, lat: float) -> dict[str, Any]:
 
 def to_parquet(export: Export) -> bytes:
     """GeoParquet 1.1, with each site's position as a WKB point."""
+    rows = [
+        {**row, "geometry": struct.pack("<BIdd", 1, 1, row["lon"], row["lat"])}
+        for row in export.rows
+    ]
+    return _geoparquet(export.fields, rows, "Point", _bbox(export.rows))
+
+
+def _geoparquet(
+    fields: list[tuple], rows: list[dict[str, Any]], shape: str, box: list[float]
+) -> bytes:
     schema = pa.schema(
         [
             *(
                 pa.field(name, kind, metadata={"description": description})
-                for name, kind, description in export.fields
+                for name, kind, description in fields
             ),
             pa.field("geometry", pa.binary()),
         ],
@@ -411,18 +528,14 @@ def to_parquet(export: Export) -> bytes:
                     "columns": {
                         "geometry": {
                             "encoding": "WKB",
-                            "geometry_types": ["Point"],
-                            "bbox": _bbox(export.rows),
+                            "geometry_types": [shape],
+                            "bbox": box,
                         }
                     },
                 }
             )
         },
     )
-    rows = [
-        {**row, "geometry": struct.pack("<BIdd", 1, 1, row["lon"], row["lat"])}
-        for row in export.rows
-    ]
     buffer = io.BytesIO()
     pq.write_table(pa.Table.from_pylist(rows, schema), buffer, compression="zstd")
     return buffer.getvalue()
@@ -477,6 +590,26 @@ def collection_record(name: str, items: list[dict[str, Any]]) -> dict[str, Any]:
                 "name": "National Weather Service",
                 "roles": ["producer"],
                 "url": "https://www.weather.gov",
+            },
+            {
+                "name": "Natural Resources Conservation Service",
+                "roles": ["producer"],
+                "url": "https://www.nrcs.usda.gov",
+            },
+            {
+                "name": "Bureau of Reclamation",
+                "roles": ["producer"],
+                "url": "https://www.usbr.gov",
+            },
+            {
+                "name": "U.S. Army Corps of Engineers",
+                "roles": ["producer"],
+                "url": "https://www.usace.army.mil",
+            },
+            {
+                "name": "U.S. Drought Monitor",
+                "roles": ["producer"],
+                "url": "https://droughtmonitor.unl.edu",
             },
         ],
         "extent": {
@@ -533,6 +666,18 @@ def item_record(export: Export, href: str) -> dict[str, Any]:
                 "title": "CSV",
                 "roles": ["data"],
             },
+            **(
+                {
+                    "map": {
+                        "href": f"{href}-map.parquet",
+                        "type": PARQUET,
+                        "title": "Map as GeoParquet",
+                        "roles": ["data"],
+                    }
+                }
+                if export.shapes
+                else {}
+            ),
         },
         "links": [],
     }
@@ -570,18 +715,22 @@ def export_all(session: Session) -> int:
     items = []
     # It rewrites them all, so a correction to a past week or a new column reaches old
     # files. With thousands of seasons, or years of readings, skip the unchanged ones.
-    exports = chain(sites(session, base), games(session), seasons(session))
+    exports = chain(
+        sites(session, base), games(session), seasons(session), drought(session)
+    )
     with ThreadPoolExecutor(WRITERS) as pool:
         for batch in batched(exports, WRITERS):
             writes = []
             for export in batch:
                 path = f"{export.collection}/{export.id}"
                 items.append(item_record(export, f"{base}/{path}"))
-                for suffix, content in (
-                    ("parquet", to_parquet(export)),
-                    ("csv", to_csv(export)),
-                ):
-                    writes.append(pool.submit(write, f"{path}.{suffix}", content))
+                contents = {
+                    f"{path}.parquet": to_parquet(export),
+                    f"{path}.csv": to_csv(export),
+                }
+                if export.shapes:
+                    contents[f"{path}-map.parquet"] = export.shapes
+                writes += [pool.submit(write, *file) for file in contents.items()]
             for done in writes:
                 done.result()
     _catalog(session, items)

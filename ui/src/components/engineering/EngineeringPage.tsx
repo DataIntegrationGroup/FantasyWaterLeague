@@ -25,6 +25,8 @@ const CONTENTS: [string, string][] = [
   ['tables', 'The database'],
   ['sign-in', 'Signing in'],
   ['records', 'Finding things'],
+  ['areas', 'What is where'],
+  ['series', 'Readings over time'],
   ['files', 'Open files'],
   ['running', 'Where it runs'],
   ['checks', 'Checks'],
@@ -107,10 +109,10 @@ export function EngineeringPage() {
           in the site picker to see the request it sends.
         </Text>
         <Figure caption="The parts of one search. Leave any out, and it looks wider.">
-          <SearchParts />
+          <Parts path="/ogcapi/collections/sites/items?" parts={SEARCH_PARTS} />
         </Figure>
         <Text>
-          Each record links to its file, which is the next part. You can also read the{' '}
+          Each record links to its file. You can also read the{' '}
           <a
             href="/ogcapi/collections?f=html"
             target="_blank"
@@ -123,11 +125,36 @@ export function EngineeringPage() {
         </Text>
       </Section>
 
+      <Section id="areas" title="What is where">
+        <Text>
+          The State Engineer's maps of river basins, groundwater basins and aquifers are in the
+          database too, with the weekly map from the U.S. Drought Monitor. PostGIS compares each
+          site's position with every shape, so a site's record can name its basins and say how dry
+          it is there. Basins and aquifers have records of their own, which link to the sites in
+          them.
+        </Text>
+        <Text>
+          To see them, pick one under “Show under the sites” on the{' '}
+          <InternalLink to="/sites">map</InternalLink>.
+        </Text>
+      </Section>
+
+      <Section id="series" title="Readings over time">
+        <Text>
+          Every kind of site has a collection of time series that follows OGC API Environmental Data
+          Retrieval, another open standard. You can ask for one site, a box or any polygon, over any
+          time. The long charts for reservoirs and snow stations on the map are drawn from it.
+        </Text>
+        <Figure caption="The parts of one request, for a hundred years of Elephant Butte.">
+          <Parts path="/ogcapi/collections/reservoirs/locations/" parts={SERIES_PARTS} />
+        </Figure>
+      </Section>
+
       <Section id="files" title="Open files">
         <Text>
-          Each site's readings and each past week are also published as GeoParquet, for maps and
-          notebooks, and as CSV, for spreadsheets. A STAC catalog lists them, and describes every
-          column in them. You can open any of them on the{' '}
+          Each site's readings, each past week and each drought map are also published as
+          GeoParquet, for maps and notebooks, and as CSV, for spreadsheets. A STAC catalog lists
+          them, and describes every column in them. You can open any of them on the{' '}
           <InternalLink to="/data">Data page</InternalLink>.
         </Text>
         <Figure caption="The catalog only says where a file is. The file itself comes straight from storage.">
@@ -201,6 +228,9 @@ const RHYTHM: Record<SourceName, string> = {
   nws: 'Reads hourly',
   cocorahs: 'Reads daily',
   ocotillo: 'Measured once or twice a year',
+  snotel: 'Reads daily',
+  usace: 'Reads daily',
+  usbr: 'Reads daily',
 }
 
 function LastPulls() {
@@ -245,14 +275,19 @@ const SEARCH_PARTS = [
   ['datetime=2010-01-01', 'Already had readings on this day'],
 ]
 
-function SearchParts() {
+const SERIES_PARTS = [
+  ['usbr-323-reservoir', 'The site, by the ID in its record'],
+  ['?datetime=1915-01-01/2015-01-01', 'From one day to another. Leave a side as .. for no limit'],
+]
+
+function Parts({ path, parts }: { path: string; parts: string[][] }) {
   return (
     <div className="flex flex-col gap-4 text-sm">
       <p className="break-all">
-        <code>/ogcapi/collections/sites/items?</code>
+        <code>{path}</code>
       </p>
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[auto_1fr]">
-        {SEARCH_PARTS.map(([part, meaning]) => (
+        {parts.map(([part, meaning]) => (
           <div key={part} className="contents">
             <dt className="break-all">
               <code>{part}</code>
