@@ -116,11 +116,11 @@ function Hero() {
     <section className="grid items-center gap-8 rounded-xl bg-(--team) p-5 text-white sm:p-8 lg:grid-cols-[1fr_minmax(0,26rem)] lg:gap-10">
       <div className="flex flex-col items-start gap-5">
         <h2 className="font-heading text-4xl leading-[1.1] font-semibold text-balance sm:text-5xl">
-          Fantasy football, but the players are rivers
+          Fantasy football, played with streams, wells and rain gauges
         </h2>
         <p className="max-w-prose text-lg">
-          Fantasy Water League is a game played with New Mexico's real water measurements. Pick
-          streams, wells and rain gauges, and score when their water rises.
+          Fantasy Water League runs on real measurements from around New Mexico. Pick twelve sites,
+          and score when the water rises or the rain falls.
         </p>
         <div className="flex flex-wrap gap-3">
           <Button
