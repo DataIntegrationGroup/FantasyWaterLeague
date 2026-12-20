@@ -1,12 +1,14 @@
-"""Games and finished seasons as files anyone can analyze, listed in the STAC API.
+"""Sites, games and finished seasons as files to analyze, listed in the STAC API.
 
     python -m app.exports
 
 Writes GeoParquet and CSV to EXPORT_URL, a bucket or a folder, and records them in
 pgSTAC if the database has it (see stac/). The ingest worker runs it after each pass.
 
-A game is one past week: what every site measured and earned. A season is the lineup
-and bets one player made over several games. Seasons don't say whose they are.
+A site's file has every reading the league holds, and for a well its long record of hand
+measurements. One more file lists all the sites. A game is one past week: what every
+site measured and earned. A season is the lineup and bets one player made over several
+games. Seasons don't say whose they are.
 """
 
 import csv
@@ -15,10 +17,12 @@ import json
 import logging
 import struct
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, date
-from itertools import groupby
+from datetime import UTC, datetime, timedelta
+from itertools import batched, chain, groupby
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -27,15 +31,29 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db import get_engine
-from app.models import Replay, ReplayBet, ReplayPick, Site, SiteWeek
+from app.models import (
+    Observation,
+    Replay,
+    ReplayBet,
+    ReplayPick,
+    Site,
+    SiteType,
+    SiteWeek,
+    SourceName,
+)
+from app.names import readable_name
 from app.outlook import readings_of
 from app.replays import week_of
 from app.scoring import change, game_starting, points
 from app.settings import get_settings
+from app.sources import weaver
+from app.sources.base import SourceError
+from app.wells import well_records
 
 logger = logging.getLogger(__name__)
 
 PARQUET = "application/vnd.apache.parquet"
+WRITERS = 16
 TABLE_EXTENSION = "https://stac-extensions.github.io/table/v1.2.0/schema.json"
 
 SITE_FIELDS = [
@@ -61,6 +79,37 @@ GAME_FIELDS = [
         "The 40 three-hour steps: the highest water in each, or the rain that fell",
     ),
 ]
+HISTORY_FIELDS = [
+    ("time", pa.timestamp("ms", "UTC"), "When it was measured"),
+    ("value", pa.float64(), "Gage height or depth to water in feet, or rain in inches"),
+    ("unit", pa.string(), "Unit of the value"),
+    (
+        "kind",
+        pa.string(),
+        "reading: as the source sent it. by_hand: a well measured by a person, from"
+        " Weaver. three_hours: the highest water, or the total rain, in the three"
+        " hours from this time",
+    ),
+    ("qualifier", pa.string(), "The source's remarks on the reading, if any"),
+    *SITE_FIELDS,
+]
+SITE_LIST_FIELDS = [
+    ("id", pa.string(), "The site's ID in this catalog and in its record"),
+    *SITE_FIELDS,
+    ("unit", pa.string(), "Unit of the measurements"),
+    (
+        "measured_since",
+        pa.date32(),
+        "When the source's online readings, or a well's hand measurements, begin."
+        " Null if the source doesn't say",
+    ),
+    ("well_depth", pa.float64(), "Feet to the bottom of the well, if known"),
+    ("aquifer", pa.string(), "What the well draws from, if known"),
+    ("rows", pa.int64(), "Rows in the site's own file"),
+    ("first_time", pa.timestamp("ms", "UTC"), "The earliest time in its file"),
+    ("last_time", pa.timestamp("ms", "UTC"), "The latest time in its file"),
+    ("geoparquet", pa.string(), "The site's own file"),
+]
 SEASON_FIELDS = [
     ("turn", pa.int32(), "The week of the season, from 1"),
     ("week", pa.date32(), "The Monday the game started, at 5 PM Mountain Time"),
@@ -80,6 +129,13 @@ SEASON_FIELDS = [
 ]
 
 COLLECTIONS = {
+    "sites": (
+        "Sites",
+        "One file for each New Mexico stream gauge, well and rain gauge in Fantasy"
+        " Water League, with the readings the league has: recent ones, three-hour steps"
+        " for the past weeks it plays, and decades of hand measurements for wells."
+        " Readings are provisional. The item all-sites lists every site in one file.",
+    ),
     "games": (
         "Games",
         "One past week each. What every New Mexico stream gauge, well and rain gauge in"
@@ -101,11 +157,125 @@ class Export:
     collection: str
     id: str
     title: str
-    first_week: date
-    last_week: date
+    start: datetime
+    end: datetime
     fields: list[tuple[str, pa.DataType, str]]
     # Each with its values by column, and "lon" and "lat".
     rows: list[dict[str, Any]]
+
+
+MOUNTAIN = ZoneInfo("America/Denver")
+ALL_SITES = "all-sites"
+
+
+def sites(session: Session, base: str) -> Iterable[Export]:
+    """Each active site's readings, then the list of sites. `base` is where files go."""
+    try:
+        by_hand = weaver.fetch_bureau_levels()
+    except (SourceError, KeyError, ValueError) as error:
+        # A file without its long record would replace a better one.
+        logger.warning("exports: left the wells' files as they were. %s", error)
+        by_hand = None
+    listed = []
+    complete = True
+    found = session.execute(
+        select(Site, func.ST_X(Site.geom), func.ST_Y(Site.geom))
+        .where(Site.is_active)
+        .order_by(Site.source, Site.source_id, Site.site_type)
+    ).all()
+    for site, lon, lat in found:
+        is_well = site.site_type == SiteType.GROUNDWATER_WELL
+        levels: dict[datetime, float] = {}
+        if is_well:
+            try:
+                if by_hand is None:
+                    raise SourceError("Weaver isn't answering")
+                if site.source == SourceName.OCOTILLO:
+                    levels = by_hand.get(site.source_id, {})
+                else:
+                    levels = dict(weaver.fetch_levels(site))
+            except SourceError as error:
+                logger.warning("exports: skipped %s. %s", site.public_id, error)
+                complete = False
+                continue
+        history = _history(session, site, levels)
+        if not history:
+            continue
+        place = _site_values(site, lon, lat)
+        start, end = history[0]["time"], history[-1]["time"]
+        yield Export(
+            "sites",
+            site.public_id,
+            readable_name(site.name),
+            start,
+            end,
+            HISTORY_FIELDS,
+            [{**row, "unit": site.unit, **place} for row in history],
+        )
+        well = well_records().get((site.source, site.source_id)) if is_well else None
+        begins = [site.measured_since, well and well.first_measured]
+        listed.append(
+            {
+                "id": site.public_id,
+                **place,
+                "unit": site.unit,
+                "measured_since": min(filter(None, begins), default=None),
+                "well_depth": well and well.well_depth,
+                "aquifer": well and well.aquifer,
+                "rows": len(history),
+                "first_time": start,
+                "last_time": end,
+                "geoparquet": f"{base}/sites/{site.public_id}.parquet",
+            }
+        )
+    if listed and complete:
+        yield Export(
+            "sites",
+            ALL_SITES,
+            "All sites",
+            min(row["first_time"] for row in listed),
+            max(row["last_time"] for row in listed),
+            SITE_LIST_FIELDS,
+            listed,
+        )
+
+
+def _history(
+    session: Session, site: Site, by_hand: dict[datetime, float]
+) -> list[dict[str, Any]]:
+    """Everything known about a site's water or rain, oldest first."""
+    rows = [
+        {"time": at, "value": depth, "kind": "by_hand"} for at, depth in by_hand.items()
+    ]
+    # The Bureau's readings are hand measurements too, and Weaver has most of them. It
+    # only knows their day, so match on that.
+    days = (
+        {at.date() for at in by_hand} if site.source == SourceName.OCOTILLO else set()
+    )
+    kind = "by_hand" if site.source == SourceName.OCOTILLO else "reading"
+    for at, value, qualifier in session.execute(
+        select(Observation.observed_at, Observation.value, Observation.qualifier).where(
+            Observation.site_id == site.id
+        )
+    ):
+        if at.astimezone(MOUNTAIN).date() not in days:
+            rows.append(
+                {"time": at, "value": value, "kind": kind, "qualifier": qualifier}
+            )
+    for week, slots in session.execute(
+        select(SiteWeek.week, SiteWeek.slots).where(SiteWeek.site_id == site.id)
+    ):
+        start = game_starting(week).start
+        rows += [
+            {
+                "time": (start + timedelta(hours=3 * step)).astimezone(UTC),
+                "value": value,
+                "kind": "three_hours",
+            }
+            for step, value in enumerate(slots)
+            if value is not None
+        ]
+    return sorted(rows, key=lambda row: row["time"])
 
 
 def games(session: Session) -> Iterable[Export]:
@@ -133,7 +303,10 @@ def games(session: Session) -> Iterable[Export]:
                 }
             )
         title = f"Week of {week:%B} {week.day}, {week.year}"
-        yield Export("games", f"game-{week}", title, week, week, GAME_FIELDS, rows)
+        game = game_starting(week)
+        yield Export(
+            "games", f"game-{week}", title, game.start, game.end, GAME_FIELDS, rows
+        )
 
 
 def seasons(session: Session) -> Iterable[Export]:
@@ -197,8 +370,8 @@ def seasons(session: Session) -> Iterable[Export]:
             "seasons",
             f"season-{replay.id}",
             f"{replay.turns} weeks from {first:%B} {first.day}, {first.year}",
-            first,
-            last_week,
+            game_starting(first).start,
+            game_starting(last_week).end,
             SEASON_FIELDS,
             rows,
         )
@@ -300,6 +473,11 @@ def collection_record(name: str, items: list[dict[str, Any]]) -> dict[str, Any]:
                 "roles": ["producer"],
                 "url": "https://www.cocorahs.org",
             },
+            {
+                "name": "National Weather Service",
+                "roles": ["producer"],
+                "url": "https://www.weather.gov",
+            },
         ],
         "extent": {
             "spatial": {"bbox": [_around([item["bbox"] for item in items])]},
@@ -319,6 +497,9 @@ def collection_record(name: str, items: list[dict[str, Any]]) -> dict[str, Any]:
 def item_record(export: Export, href: str) -> dict[str, Any]:
     west, south, east, north = bbox = _bbox(export.rows)
     ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+    geometry = {"type": "Polygon", "coordinates": [ring]}
+    if (west, south) == (east, north):
+        geometry = {"type": "Point", "coordinates": [west, south]}
     return {
         "type": "Feature",
         "stac_version": "1.1.0",
@@ -326,12 +507,12 @@ def item_record(export: Export, href: str) -> dict[str, Any]:
         "id": export.id,
         "collection": export.collection,
         "bbox": bbox,
-        "geometry": {"type": "Polygon", "coordinates": [ring]},
+        "geometry": geometry,
         "properties": {
             "title": export.title,
             "datetime": None,
-            "start_datetime": _utc(game_starting(export.first_week).start),
-            "end_datetime": _utc(game_starting(export.last_week).end),
+            "start_datetime": _utc(export.start),
+            "end_datetime": _utc(export.end),
             "table:row_count": len(export.rows),
             "table:primary_geometry": "geometry",
             "table:columns": [
@@ -371,27 +552,38 @@ def _around(boxes: list[list[float]]) -> list[float]:
     return [min(wests), min(souths), max(easts), max(norths)]
 
 
-def export_games(session: Session) -> int:
+def export_all(session: Session) -> int:
     """Write every file and record. Returns how many tables there were."""
     settings = get_settings()
     if not settings.export_url:
         return 0
     files, root = fs.FileSystem.from_uri(settings.export_url)
     base = (settings.export_href or settings.export_url).rstrip("/")
+    for collection in COLLECTIONS:
+        if files.type_name == "local":  # Buckets have no folders to make.
+            files.create_dir(f"{root}/{collection}", recursive=True)
+
+    def write(path: str, content: bytes) -> None:
+        with files.open_output_stream(f"{root}/{path}") as stream:
+            stream.write(content)
+
     items = []
     # It rewrites them all, so a correction to a past week or a new column reaches old
-    # files. With thousands of seasons, skip the ones already there.
-    for export in (*games(session), *seasons(session)):
-        path = f"{export.collection}/{export.id}"
-        if files.type_name == "local":  # Buckets have no folders to make.
-            files.create_dir(f"{root}/{export.collection}", recursive=True)
-        for suffix, content in (
-            ("parquet", to_parquet(export)),
-            ("csv", to_csv(export)),
-        ):
-            with files.open_output_stream(f"{root}/{path}.{suffix}") as stream:
-                stream.write(content)
-        items.append(item_record(export, f"{base}/{path}"))
+    # files. With thousands of seasons, or years of readings, skip the unchanged ones.
+    exports = chain(sites(session, base), games(session), seasons(session))
+    with ThreadPoolExecutor(WRITERS) as pool:
+        for batch in batched(exports, WRITERS):
+            writes = []
+            for export in batch:
+                path = f"{export.collection}/{export.id}"
+                items.append(item_record(export, f"{base}/{path}"))
+                for suffix, content in (
+                    ("parquet", to_parquet(export)),
+                    ("csv", to_csv(export)),
+                ):
+                    writes.append(pool.submit(write, f"{path}.{suffix}", content))
+            for done in writes:
+                done.result()
     _catalog(session, items)
     logger.info("exports: %d tables", len(items))
     return len(items)
@@ -407,12 +599,12 @@ def _catalog(session: Session, items: list[dict[str, Any]]) -> None:
     for name in COLLECTIONS:
         if found := [item for item in items if item["collection"] == name]:
             _upsert(session, "collection", collection_record(name, found))
-    for item in items:
-        _upsert(session, "item", item)
+    for batch in batched(items, 500):
+        _upsert(session, "items", batch)
     session.commit()
 
 
-def _upsert(session: Session, kind: str, record: dict[str, Any]) -> None:
+def _upsert(session: Session, kind: str, record: Any) -> None:
     session.execute(
         text(f"SELECT pgstac.upsert_{kind}(CAST(:record AS jsonb))"),
         {"record": json.dumps(record)},
@@ -423,10 +615,12 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
+    # httpx logs every request URL at INFO.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     if not get_settings().export_url:
         raise SystemExit("Set EXPORT_URL to a bucket (gs://name) or a folder")
     with Session(get_engine(), expire_on_commit=False) as session:
-        export_games(session)
+        export_all(session)
 
 
 if __name__ == "__main__":

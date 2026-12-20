@@ -10,7 +10,7 @@ import httpx
 
 from app.models import Site, SiteType, SourceName
 from app.sources.base import SourceError
-from app.sources.http import make_client
+from app.sources.http import get_json, make_client, next_link
 
 ITEMS = (
     "https://weaver-api.newmexicowaterdata.org"
@@ -20,6 +20,28 @@ ITEMS = (
 AGENCIES = {SourceName.USGS: "USGS-NWIS", SourceName.OCOTILLO: "NMBGMR"}
 # Weaver's largest page. The longest record we use is a few hundred levels.
 LIMIT = 10_000
+
+
+def fetch_bureau_levels() -> dict[str, dict[datetime, float]]:
+    """Every Bureau well's depths to water in feet, by the well's ID."""
+    levels: dict[str, dict[datetime, float]] = {}
+    url: str | None = ITEMS
+    params: dict | None = {
+        "f": "json",
+        "source": AGENCIES[SourceName.OCOTILLO],
+        "limit": LIMIT,
+        "skipGeometry": "true",
+    }
+    with make_client() as client:
+        while url:
+            page = get_json(client, url, params)
+            url, params = next_link(page), None
+            for feature in page["features"]:
+                level = feature["properties"]
+                if level["datetime"] and level["parameter_value"] is not None:
+                    at = datetime.fromisoformat(level["datetime"])
+                    levels.setdefault(level["id"], {})[at] = level["parameter_value"]
+    return levels
 
 
 def fetch_levels(

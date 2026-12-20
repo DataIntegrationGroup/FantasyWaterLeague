@@ -58,3 +58,8 @@ class Site(TimestampMixin, Base):
     # False once the source stops listing the site. Rows are never deleted, so old
     # games keep their sites.
     is_active: Mapped[bool] = mapped_column(default=True)
+
+    @property
+    def public_id(self) -> str:
+        """Names the site outside the league. Unlike `id`, every database agrees."""
+        return f"{self.source.value}-{self.source_id}-{self.site_type.value}"

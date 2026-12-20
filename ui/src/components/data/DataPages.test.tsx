@@ -42,6 +42,16 @@ const RECORD = {
   links: [],
 }
 
+const SITE = {
+  id: 'usgs-USGS-1-stream_gauge',
+  time: null,
+  properties: { title: 'Pecos River near Pecos', description: 'Stream gauge.' },
+  links: [
+    { rel: 'about', href: 'https://example.org' },
+    { rel: 'enclosure', type: 'text/csv', href: 'https://files.example/pecos.csv' },
+  ],
+}
+
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -51,15 +61,17 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      const body = url.includes('/ogcapi/collections/seasons/')
-        ? { features: [], numberMatched: 0 }
-        : url.includes('/ogcapi/')
-          ? { features: [RECORD], numberMatched: 1 }
-          : url.includes('/items/')
-            ? ITEM
-            : url.includes('/sites')
-              ? { type: 'FeatureCollection', features: [] }
-              : null
+      const body = url.includes('/ogcapi/collections/sites/')
+        ? { features: [SITE], numberMatched: 1 }
+        : url.includes('/ogcapi/collections/seasons/')
+          ? { features: [], numberMatched: 0 }
+          : url.includes('/ogcapi/')
+            ? { features: [RECORD], numberMatched: 1 }
+            : url.includes('/items/')
+              ? ITEM
+              : url.includes('/sites')
+                ? { type: 'FeatureCollection', features: [] }
+                : null
       return { ok: true, json: async () => body, text: async () => CSV }
     }),
   )
@@ -97,6 +109,13 @@ it('lists files and filters them by date', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Seasons' }))
   expect(await screen.findByText(/No finished seasons match/)).toBeTruthy()
+})
+
+it('offers each site and the list of all of them to download', async () => {
+  renderAt('/data?collection=sites')
+  const pecos = await screen.findByRole('link', { name: 'CSV for Pecos River near Pecos' })
+  expect(pecos.getAttribute('href')).toBe('https://files.example/pecos.csv')
+  expect(await screen.findByRole('link', { name: 'CSV for all sites' })).toBeTruthy()
 })
 
 it('opens a file and shows a site picked on the map', async () => {

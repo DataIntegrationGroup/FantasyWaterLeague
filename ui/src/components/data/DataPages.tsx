@@ -1,8 +1,16 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, Route, Routes, useSearchParams } from 'react-router'
-import { FILES_PER_PAGE, type FileRecord, fileSearchPath, findFiles } from '@/api/records'
+import {
+  downloadsOf,
+  FILES_PER_PAGE,
+  type FileRecord,
+  fileSearchPath,
+  findFiles,
+} from '@/api/records'
+import { getItem, itemUrl } from '@/api/stac'
 import { DataFile } from '@/components/data/DataFile'
+import { Downloads } from '@/components/data/Downloads'
 import { RequestLine } from '@/components/data/RequestLine'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -33,19 +41,26 @@ const KINDS = {
     about: 'One finished season each: its lineups, points and bets, but not whose it was.',
     none: 'No finished seasons match. For now, new ones are added by hand.',
   },
+  sites: {
+    label: 'Sites',
+    about:
+      'One site each, with the readings the league has: recent ones, the past weeks it plays, and decades of hand measurements for wells.',
+    none: 'No sites match.',
+  },
 }
 type Kind = keyof typeof KINDS
 
 function Catalog() {
   const [params, setParams] = useSearchParams()
-  const kind: Kind = params.get('collection') === 'seasons' ? 'seasons' : 'games'
+  const wanted = params.get('collection')
+  const kind: Kind = wanted === 'seasons' || wanted === 'sites' ? wanted : 'games'
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-4 sm:py-6">
       <section className="flex flex-col gap-3">
         <h2 className="font-heading text-3xl font-semibold">Explore the data</h2>
         <p className="max-w-prose text-muted-foreground">
-          Every week the league has played is a file you can look through here, or download for a
+          Every week the league has played, and every site in it, is a file you can download for a
           spreadsheet, a map or a notebook.
         </p>
       </section>
@@ -67,6 +82,7 @@ function Catalog() {
           </ToggleGroup>
           <p className="max-w-prose text-sm text-muted-foreground">{KINDS[kind].about}</p>
         </div>
+        {kind === 'sites' && <AllSites />}
         <Files key={kind} kind={kind} />
       </section>
     </div>
@@ -100,7 +116,7 @@ function Files({ kind }: { kind: Kind }) {
           <Input
             id="data-search"
             type="search"
-            placeholder="July 6, or streamflow"
+            placeholder={kind === 'sites' ? 'Pecos River, Taos or an ID' : 'July 6, or streamflow'}
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
@@ -132,7 +148,7 @@ function Files({ kind }: { kind: Kind }) {
           <ul className="flex flex-col">
             {files.map((file) => (
               <li key={file.id} className="border-b last:border-0">
-                <FileLink file={file} />
+                {kind === 'sites' ? <SiteFile file={file} /> : <FileLink file={file} />}
               </li>
             ))}
           </ul>
@@ -152,6 +168,49 @@ function Files({ kind }: { kind: Kind }) {
   )
 }
 
+/** The one file that lists every site, if it has been published. */
+function AllSites() {
+  const url = itemUrl('sites', 'all-sites')
+  const item = useQuery({
+    queryKey: ['stac', 'item', url],
+    queryFn: () => getItem(url),
+    retry: false,
+  })
+  if (!item.data) return null
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg border p-4">
+      <p>
+        <span className="font-medium">All sites in one file.</span>{' '}
+        {item.data.properties['table:row_count'].toLocaleString()} places, with a link to each one's
+        readings.
+      </p>
+      <Downloads
+        name="all sites"
+        files={Object.values(item.data.assets).map(({ href, title }) => ({ href, format: title }))}
+      />
+    </div>
+  )
+}
+
+function SiteFile({ file }: { file: FileRecord }) {
+  const files = downloadsOf(file)
+  return (
+    <div className="flex items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        <p className="truncate font-medium">{file.properties.title}</p>
+        <p className="text-sm text-muted-foreground">{file.properties.description}</p>
+      </div>
+      <div className="shrink-0 text-sm">
+        {files.length > 0 ? (
+          <Downloads files={files} name={file.properties.title} />
+        ) : (
+          <span className="text-muted-foreground">No file yet</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function FileLink({ file }: { file: FileRecord }) {
   const [start, end] = file.time?.interval ?? []
   return (
@@ -168,7 +227,7 @@ function FileLink({ file }: { file: FileRecord }) {
         )}
       </span>
       <span className="shrink-0 text-sm text-muted-foreground">
-        {file.properties.formats.map(({ name }) => name).join(', ')}
+        {file.properties.formats?.map(({ name }) => name).join(', ')}
       </span>
     </Link>
   )

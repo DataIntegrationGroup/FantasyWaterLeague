@@ -110,7 +110,7 @@ export function EngineeringPage() {
           <SearchParts />
         </Figure>
         <Text>
-          A game's record links to its file, which is the next part. You can also read the{' '}
+          Each record links to its file, which is the next part. You can also read the{' '}
           <a
             href="/ogcapi/collections?f=html"
             target="_blank"
@@ -125,9 +125,10 @@ export function EngineeringPage() {
 
       <Section id="files" title="Open files">
         <Text>
-          Each past week is also published as GeoParquet, for maps and notebooks, and as CSV, for
-          spreadsheets. A STAC catalog lists them, and describes every column in them. You can open
-          any of them on the <InternalLink to="/data">Data page</InternalLink>.
+          Each site's readings and each past week are also published as GeoParquet, for maps and
+          notebooks, and as CSV, for spreadsheets. A STAC catalog lists them, and describes every
+          column in them. You can open any of them on the{' '}
+          <InternalLink to="/data">Data page</InternalLink>.
         </Text>
         <Figure caption="The catalog only says where a file is. The file itself comes straight from storage.">
           <FileSteps />

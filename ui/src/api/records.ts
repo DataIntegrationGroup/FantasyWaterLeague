@@ -16,7 +16,7 @@ type BaseRecord<Properties> = {
 }
 
 export type SiteRecord = BaseRecord<{ provider: string; parameter: string; unit: string }>
-export type FileRecord = BaseRecord<{ formats: { name: string }[] }> & { collection: string }
+export type FileRecord = BaseRecord<{ formats?: { name: string }[] }> & { collection: string }
 export type RecordPage<T> = { features: T[]; numberMatched: number }
 
 export type SiteSearch = {
@@ -61,6 +61,12 @@ export function fileSearchPath(collection: string, text: string, from: string, t
   const datetime = from || to ? `${from || '..'}/${to || '..'}` : ''
   return `${CATALOG}/${collection}/items?${query({ q: text.trim(), datetime, limit: FILES_PER_PAGE })}`
 }
+
+/** The files a record leads to, by format. */
+export const downloadsOf = ({ links }: { links: RecordLink[] }) =>
+  links
+    .filter(({ rel }) => rel === 'enclosure')
+    .map(({ href, type }) => ({ href, format: type === 'text/csv' ? 'CSV' : 'GeoParquet' }))
 
 export const getSiteRecord = (site: Site) => get<SiteRecord>(siteRecordPath(site))
 export const findSites = (path: string) => get<RecordPage<SiteRecord>>(path)

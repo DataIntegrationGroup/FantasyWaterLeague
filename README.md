@@ -186,9 +186,13 @@ rules for their pictures only.
 
 ## Game files and STAC
 
-Every past week and every finished season is written as GeoParquet and CSV, and listed in a
-[STAC](https://stacspec.org) API. Seasons show the lineup, points and bets, but not whose
-they are. `api/app/exports.py` writes them. To try it locally:
+Every site's readings, every past week and every finished season are written as GeoParquet and
+CSV, and listed in a [STAC](https://stacspec.org) API. Seasons show the lineup, points and bets, but not whose
+they are. `api/app/exports.py` writes them. A site's
+file holds all the league has: recent readings, three-hour steps for the past weeks, and for
+wells the hand measurements from Weaver, marked by `kind`. `sites/all-sites` lists the sites
+and where each one's file is. All site files share the same columns, so a folder of them reads
+as one table. To try it locally:
 
 ```bash
 docker compose --profile stac up --build
@@ -224,7 +228,8 @@ curl 'http://localhost:8000/ogcapi/collections/sites/items?type=stream_gauge&q=t
 
 The site picker and the Data page search it, and site cards are drawn from it. `api/app/records.py`
 makes the records and answers searches, and `api/app/ogcapi.py` sets pygeoapi up. Records of games
-and seasons come from the STAC API at `STAC_URL`, so each links to a file that exists. Set
+and seasons, and the links from sites to their files, come from the STAC API at `STAC_URL`, so
+each leads to a file that exists. Set
 `OGCAPI_URL` to the address people reach `/ogcapi` at, which the links in records start with.
 
 USGS says when each site's readings start, and the start for other wells is their first hand

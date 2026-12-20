@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { Site } from '@/api/client'
-import { getSiteRecord, recordId, siteRecordPath } from '@/api/records'
+import { downloadsOf, getSiteRecord, recordId, siteRecordPath } from '@/api/records'
+import { Downloads } from '@/components/data/Downloads'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatWeek, SITE_TYPES, SOURCE_LABELS } from '@/sites'
 
@@ -18,6 +19,8 @@ export function SiteCard({ site }: { site: Site }) {
   const began = record.data?.time?.interval[0]
   const source = record.data?.links.find(({ rel }) => rel === 'about')
 
+  const downloads = record.data ? downloadsOf(record.data) : []
+
   return (
     <section aria-label="About this site" className="flex flex-col gap-3 text-sm">
       {about && <p>{about.description}</p>}
@@ -31,6 +34,11 @@ export function SiteCard({ site }: { site: Site }) {
           <Fact name="Readings online since">{began ? formatWeek(began) : 'Not published'}</Fact>
         )}
         <Fact name="Site ID">{site.source_id}</Fact>
+        {downloads.length > 0 && (
+          <Fact name="Readings to download">
+            <Downloads files={downloads} name={about?.title ?? site.name} />
+          </Fact>
+        )}
       </dl>
       <p className="flex flex-wrap gap-x-4 gap-y-1">
         <Out href={source?.href ?? site.url}>Open at the source</Out>

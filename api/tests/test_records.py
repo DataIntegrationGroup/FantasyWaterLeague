@@ -78,7 +78,14 @@ def catalog(session, monkeypatch) -> Iterator[TestClient]:
         ]
     )
     session.flush()
-    monkeypatch.setattr(records, "_load_sites", lambda: records.load_sites(session))
+    monkeypatch.setattr(
+        records,
+        "_load_sites",
+        lambda: records.add_files(records.load_sites(session)),
+    )
+    monkeypatch.setattr(
+        records, "load_site_files", lambda: {PECOS: records._file_links(GAME)}
+    )
     monkeypatch.setattr(records, "load_files", lambda: [records.file_record(GAME)])
     records.forget()
     yield TestClient(app)
@@ -133,7 +140,9 @@ def test_site_record(catalog) -> None:
     assert about["provider"] == "U.S. Geological Survey"
     assert about["parameter"] == "Gage height"
     assert record["time"] == {"interval": ["2007-10-01", ".."]}
-    assert record["links"][0]["href"] == "https://example.org"
+    links = {link["rel"]: link["href"] for link in record["links"]}
+    assert links["about"] == "https://example.org"
+    assert links["enclosure"] == "https://files.test/game.parquet"
 
 
 def test_pages_and_order(catalog) -> None:
@@ -160,6 +169,7 @@ def test_says_so_when_stac_is_down(catalog, monkeypatch) -> None:
         raise httpx.ConnectError("down")
 
     monkeypatch.setattr(records, "load_files", fail)
+    monkeypatch.setattr(records, "load_site_files", fail)
     assert catalog.get(ITEMS.format("games")).status_code == 500
     assert found(catalog, q="pecos") == {PECOS}
 

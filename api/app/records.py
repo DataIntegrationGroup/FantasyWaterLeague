@@ -4,13 +4,14 @@ pygeoapi serves it (see ogcapi.py), and this is the plugin it reads from.
 https://docs.ogc.org/is/20-004r1/20-004r1.html
 
 Records of sites come from our database. Records of games and seasons come from the STAC
-API, so each one leads to a file that exists. There are few enough of both to keep in
-memory and search there.
+API, and so do the links from a site to its file, so each leads to a file that exists.
+There are few enough of all of them to keep in memory and search there.
 """
 
+import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlencode
@@ -34,7 +35,10 @@ from app.sources import weaver
 from app.sources.http import make_client, next_link
 from app.wells import well_records
 
+logger = logging.getLogger(__name__)
+
 Record = dict[str, Any]
+STAC_ERRORS = (httpx.HTTPError, ValueError, KeyError, StopIteration)
 
 PARAMETERS = {
     SiteType.STREAM_GAUGE: "Gage height",
@@ -64,11 +68,6 @@ SITE_FIELDS = {**FIELDS, "parameter": TEXT, "unit": TEXT, "provider": TEXT}
 
 
 # Making records
-
-
-def site_id(site: Site) -> str:
-    """The same in every copy of the database, unlike the site's own ID."""
-    return f"{site.source.value}-{site.source_id}-{site.site_type.value}"
 
 
 def load_sites(session: Session) -> list[Record]:
@@ -128,7 +127,7 @@ def site_record(site: Site, place: Place, river: str | None) -> Record:
         )
     return {
         "type": "Feature",
-        "id": site_id(site),
+        "id": site.public_id,
         "geometry": {"type": "Point", "coordinates": [place.lon, place.lat]},
         "time": {"interval": [f"{began:%Y-%m-%d}", ".."]} if began else None,
         "properties": {
@@ -164,17 +163,49 @@ def site_record(site: Site, place: Place, river: str | None) -> Record:
 
 def load_files() -> list[Record]:
     """A record of every game and season the STAC API lists, newest first."""
+    items = _stac_items(collections="games,seasons", sortby="-datetime", limit=100)
+    return [file_record(item) for item in items]
+
+
+def load_site_files() -> dict[str, list[dict[str, str]]]:
+    """Links to each site's own file, by the site's record ID."""
+    items = _stac_items(
+        collections="sites", fields="id,links,assets,-geometry,-properties", limit=1000
+    )
+    return {item["id"]: _file_links(item) for item in items}
+
+
+def _stac_items(**query: str | int) -> Iterator[dict[str, Any]]:
     url: str | None = f"{get_settings().stac_url.rstrip('/')}/search"
-    params: dict | None = {"limit": 100, "sortby": "-datetime"}
-    records = []
+    params: dict | None = query
     with make_client() as client:
         while url:
             response = client.get(url, params=params, timeout=15)
             response.raise_for_status()
             page = response.json()
-            records += [file_record(item) for item in page["features"]]
+            yield from page["features"]
             url, params = next_link(page), None
-    return records
+
+
+def _file_links(item: dict[str, Any]) -> list[dict[str, str]]:
+    item_url = next(link["href"] for link in item["links"] if link["rel"] == "self")
+    return [
+        {
+            "rel": "describedby",
+            "type": "application/geo+json",
+            "title": "The STAC item for this file",
+            "href": item_url,
+        },
+        *(
+            {
+                "rel": "enclosure",
+                "type": asset["type"],
+                "title": f"Download as {asset['title']}",
+                "href": asset["href"],
+            }
+            for asset in item["assets"].values()
+        ),
+    ]
 
 
 def file_record(item: dict[str, Any]) -> Record:
@@ -190,7 +221,6 @@ def file_record(item: dict[str, Any]) -> Record:
             f"A finished season of Fantasy Water League, {title}: the lineup for each"
             " week, the points it earned, and the bets. The player isn't identified."
         )
-    item_url = next(link["href"] for link in item["links"] if link["rel"] == "self")
     return {
         "type": "Feature",
         "id": item["id"],
@@ -208,23 +238,7 @@ def file_record(item: dict[str, Any]) -> Record:
                 for asset in item["assets"].values()
             ],
         },
-        "links": [
-            {
-                "rel": "describedby",
-                "type": "application/geo+json",
-                "title": "The STAC item for this file",
-                "href": item_url,
-            },
-            *(
-                {
-                    "rel": "enclosure",
-                    "type": asset["type"],
-                    "title": f"Download as {asset['title']}",
-                    "href": asset["href"],
-                }
-                for asset in item["assets"].values()
-            ),
-        ],
+        "links": _file_links(item),
     }
 
 
@@ -315,8 +329,8 @@ def _instant(text: str, is_end: bool) -> datetime:
 
 # What pygeoapi calls
 
-KEEP_SECONDS = {"sites": 60, "files": 300}
-_kept: dict[str, tuple[float, list[Record]]] = {}
+KEEP_SECONDS = {"sites": 60, "files": 300, "site files": 300}
+_kept: dict[str, tuple[float, Any]] = {}
 
 
 def forget() -> None:
@@ -324,18 +338,31 @@ def forget() -> None:
     _kept.clear()
 
 
-def _keep(name: str, load: Callable[[], list[Record]]) -> list[Record]:
-    loaded_at, records = _kept.get(name, (None, []))
+def _keep[T](name: str, load: Callable[[], T]) -> T:
     now = time.monotonic()
-    if loaded_at is None or now - loaded_at > KEEP_SECONDS[name]:
-        records = load()
-        _kept[name] = (now, records)
-    return records
+    if name in _kept and now - _kept[name][0] <= KEEP_SECONDS[name]:
+        return _kept[name][1]
+    loaded = load()
+    _kept[name] = (now, loaded)
+    return loaded
 
 
 def _load_sites() -> list[Record]:
     with Session(get_engine()) as session:
-        return load_sites(session)
+        records = load_sites(session)
+    return add_files(records)
+
+
+def add_files(records: list[Record]) -> list[Record]:
+    """Links sites to their files. Without the STAC API they are still worth having."""
+    try:
+        files = _keep("site files", load_site_files)
+    except STAC_ERRORS as error:
+        logger.warning("records: no links to the sites' files. %s", error)
+        return records
+    for record in records:
+        record["links"] += files.get(record["id"], [])
+    return records
 
 
 class RecordsProvider(BaseProvider):
@@ -354,7 +381,7 @@ class RecordsProvider(BaseProvider):
             return _keep("sites", _load_sites)
         try:
             files = _keep("files", load_files)
-        except (httpx.HTTPError, ValueError, KeyError) as error:
+        except STAC_ERRORS as error:
             raise ProviderConnectionError(
                 user_msg="The STAC API, which lists these, isn't answering"
             ) from error

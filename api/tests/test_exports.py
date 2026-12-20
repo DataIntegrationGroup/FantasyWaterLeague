@@ -1,6 +1,6 @@
 import json
 import struct
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import exports
 from app.models import (
+    Observation,
     Replay,
     ReplayBet,
     ReplayPick,
@@ -19,6 +20,8 @@ from app.models import (
     SourceName,
 )
 from app.settings import get_settings
+from app.sources import weaver
+from app.sources.base import SourceError
 
 WEEK = date(2026, 7, 6)
 
@@ -101,13 +104,80 @@ def test_the_catalog_entries(session: Session, site_id: int):
     assert extent["spatial"]["bbox"] == [[-106, 36, -106, 36]]
 
 
+def test_a_site_has_all_its_history(
+    session: Session, site_id: int, monkeypatch: pytest.MonkeyPatch
+):
+    well = Site(
+        source=SourceName.OCOTILLO,
+        source_id="7",
+        site_type=SiteType.GROUNDWATER_WELL,
+        name="MG-030",
+        geom="SRID=4326;POINT(-107 34)",
+        unit="ft",
+        url="https://example.org",
+    )
+    session.add(well)
+    session.flush()
+    noon = datetime(2026, 7, 6, 18, tzinfo=UTC)
+    session.add_all(
+        [
+            Observation(site_id=site_id, observed_at=noon, value=3.5),
+            # Weaver has the first of these, without its time of day.
+            Observation(site_id=well.id, observed_at=noon, value=50),
+            Observation(
+                site_id=well.id, observed_at=noon + timedelta(days=9), value=49
+            ),
+        ]
+    )
+    session.commit()
+    levels = {
+        datetime(1980, 1, 2, tzinfo=UTC): 40.0,
+        datetime(2026, 7, 6, tzinfo=UTC): 50.0,
+    }
+    monkeypatch.setattr(weaver, "fetch_bureau_levels", lambda: {"7": levels})
+
+    bureau, stream, listed = exports.sites(session, "https://files.test")
+    assert bureau.id == "ocotillo-7-groundwater_well"
+    assert [row["value"] for row in bureau.rows] == [40, 50, 49]
+    assert {row["kind"] for row in bureau.rows} == {"by_hand"}
+    # A reading at noon, then the steps of a week that started at 5 PM.
+    assert [(row["kind"], row["value"]) for row in stream.rows] == [
+        ("reading", 3.5),
+        ("three_hours", 4),
+        ("three_hours", 5),
+    ]
+    assert stream.rows[-1]["time"] == datetime(2026, 7, 7, 5, tzinfo=UTC)
+    assert [(row["id"], row["rows"]) for row in listed.rows] == [
+        (bureau.id, 3),
+        (stream.id, 3),
+    ]
+    assert (
+        listed.rows[0]["geoparquet"] == f"https://files.test/sites/{bureau.id}.parquet"
+    )
+    for export in (bureau, stream, listed):
+        table = pq.read_table(BytesIO(exports.to_parquet(export)))
+        assert table.num_rows == len(export.rows)
+    item = exports.item_record(stream, "https://files.test/x")
+    assert item["geometry"] == {"type": "Point", "coordinates": [-106, 36]}
+
+    def fail() -> dict:
+        raise SourceError("down")
+
+    # The wells' files stay as they were, and so does the list.
+    monkeypatch.setattr(weaver, "fetch_bureau_levels", fail)
+    assert [export.id for export in exports.sites(session, "")] == [stream.id]
+
+
 def test_exporting_to_a_folder(
     session: Session, site_id: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     finish_season(session, site_id)
-    assert exports.export_games(session) == 0
+    monkeypatch.setattr(weaver, "fetch_bureau_levels", dict)
+    assert exports.export_all(session) == 0
 
     monkeypatch.setattr(get_settings(), "export_url", f"file://{tmp_path}")
-    assert exports.export_games(session) == 2
+    assert exports.export_all(session) == 4
     assert (tmp_path / "games" / "game-2026-07-06.parquet").exists()
+    assert (tmp_path / "sites" / "usgs-USGS-1-stream_gauge.parquet").exists()
+    assert (tmp_path / "sites" / "all-sites.csv").exists()
     assert len(list((tmp_path / "seasons").iterdir())) == 2

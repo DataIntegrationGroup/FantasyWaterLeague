@@ -55,7 +55,7 @@ const PARTS = {
     name: 'Exporter',
     tech: 'GeoParquet, CSV',
     about:
-      'Writes every past week and finished season to a file, then lists the files in the catalog. Files never say whose season it was.',
+      "Writes every site's readings, past week and finished season to a file, then lists the files in the catalog. Files never say whose season it was.",
     code: 'api/app/exports.py',
   },
   catalog: {
@@ -119,7 +119,7 @@ export function SystemMap() {
         {box('database', 'w-full')}
         <div className="grid grid-cols-2 gap-x-3">
           <Arrow>scores and moves</Arrow>
-          <Arrow>past weeks, seasons</Arrow>
+          <Arrow>readings, weeks, seasons</Arrow>
           {box('api', 'row-span-5')}
           {box('exporter')}
           <Arrow>files and their records</Arrow>

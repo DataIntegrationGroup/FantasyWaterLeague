@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import get_engine
-from app.exports import export_games
+from app.exports import export_all
 from app.history import load_history, refresh_forecasts
 from app.models import IngestionRun, RunKind, RunStatus, Site, SourceName
 from app.observability import get_posthog, report
@@ -294,7 +294,7 @@ def main() -> int:
                 if forecast_at is None or started - forecast_at >= FORECAST_SECONDS:
                     refresh_forecasts(session)
                     forecast_at = started
-                export_games(session)
+                export_all(session)
         except Exception as error:
             # The database went away. The next pass tries again.
             if not args.every:
